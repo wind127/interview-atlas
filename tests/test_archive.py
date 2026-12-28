@@ -59,6 +59,20 @@ class Archive(unittest.TestCase):
         bank = (self.out / "05-question-bank/projects.md").read_text(encoding="utf-8")
         self.assertIn("&t=0&card=1", bank)
 
+    def test_equal_cards_and_unsorted_times_have_stable_links(self):
+        text = ("[00:08–00:09] Q: Why?\n[00:09–00:10] A: Yes.\n"
+                "[00:01–00:02] Q: Why?\n[00:02–00:03] A: Yes.\n"
+                "[00:01–00:02] Q: Why?\n[00:02–00:03] A: Yes.")
+        (self.src / "example.txt").write_text(text, encoding="utf-8")
+        self.generate()
+        self.assertEqual([c["t"] for c in self.data()[0]["cards"]], [1, 1, 8])
+        new = self.base / "second"
+        self.cli("build", self.src, "-o", new, "--reuse", self.out)
+        path = "05-question-bank/fundamentals.md"
+        bank = (self.out / path).read_text(encoding="utf-8")
+        self.assertIn("&t=1&card=1", bank)
+        self.assertEqual(bank, (new / path).read_text(encoding="utf-8"))
+
     def test_no_guessed_speakers_or_embedded_code(self):
         attack = "</script><img src=x onerror=alert(1)>"
         path = self.src / "example.txt"
@@ -103,6 +117,7 @@ class Archive(unittest.TestCase):
         (self.src / "a.mp4").write_bytes(b"fiction")
         (self.src / "a.txt").write_text("Q: Test?\nA: OK", encoding="utf-8")
         (self.src / "a.review.json").write_text('{"cards":[]}', encoding="utf-8")
+        media.side_effect = lambda src, dest, **kw: dest.write_bytes(b"fictional audio")
         self.generate("--ollama", "sample")
         self.assertFalse(media.call_args.kwargs["transcribe"])
         model.assert_not_called()

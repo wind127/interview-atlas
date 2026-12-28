@@ -1,4 +1,4 @@
-"""Extract labelled pairs, validate reviewed notes and optionally align local model drafts."""
+"""Extract interview turns, validate reviewed notes and optionally align local model drafts."""
 
 import json
 import math
@@ -33,10 +33,17 @@ def _category(value):
 def read_review(path: Path, segments: list[dict]) -> dict:
     """Load explicit cards. Untimed transcripts use zero for every timestamp."""
     review = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique)
+    return validate_review(review, segments)
+
+
+def validate_review(review: dict, segments: list[dict]) -> dict:
+    """Validate and normalize a review from a file or a browser export."""
     if not isinstance(review, dict) or review.keys() - {"name", "date", "summary", "cards"}:
         raise ValueError("Expected a review object with only name, date, summary and cards")
     if not isinstance(review.get("cards"), list):
         raise ValueError("Expected a cards array")
+    review = dict(review)
+    review["cards"] = [dict(c) if isinstance(c, dict) else c for c in review["cards"]]
     for key in ("name", "date"):
         if key in review:
             review[key] = _text(review[key], key)
@@ -86,9 +93,17 @@ def _classify(question):
     return "fundamentals"
 
 
-def infer_review(segments: list[dict]) -> dict:
-    """Pair adjacent labelled turns. Never assign a speaker to unlabelled text."""
-    cards = []
+def _card(t, question, answer, *, inferred=False):
+    return {
+        "t": t, "q": question, "a": answer,
+        "topic": " ".join(question.split()).rstrip("?？.。").strip() or question,
+        "category": _classify(question),
+        "note": ("[Auto draft · 待核实] Check speaker turns and the answer boundary. "
+                 "请核对说话人和回答范围。" if inferred else ""),
+    }
+
+
+def _labelled(segments):
     pending = None
     for segment in segments:
         for line in segment["text"].splitlines():
@@ -106,14 +121,148 @@ def infer_review(segments: list[dict]) -> dict:
                     continue
                 pending = segment["start"], body
             elif pending is not None:
-                t, q = pending
-                cards.append({
-                    "t": t, "q": q, "a": body, "note": "", "category": _classify(q),
-                    "topic": " ".join(q.split()).rstrip("?？.。").strip() or q,
-                })
+                yield _card(*pending, body)
                 pending = None
-    summary = ("Labelled pairs. Check topic and category before comparing sessions."
-               if cards else "No labelled pairs found. Review the transcript or add a review file.")
+
+
+# Labels with a known role outrank punctuation. Diarization labels alone give
+# boundaries, not roles. A speaker cannot answer its own question in this mode.
+_PREFIX = re.compile(
+    r"^(?:\[|【)?(?:(?P<q>q|question|问|问题)\s*\d*"
+    r"|(?P<a>a|answer|答|回答|答案)\s*\d*"
+    r"|(?P<interviewer>interviewer|面试官|招聘官|考官|hr)\s*\d*"
+    r"|(?P<candidate>candidate|interviewee|applicant|应聘者|候选人|求职者|面试者)"
+    r"|(?P<speaker>(?:speaker|spk|说话人|发言人)[ _-]*[a-z0-9一二三四五六七八九十]+))"
+    r"(?:(?:\]|】)\s*[:：]?|\s*[:：])\s*", re.I
+)
+_INLINE_ANSWER = re.compile(r"(?<=[?？])\s*(?=(?:a|answer|答|回答|答案)\s*[:：])", re.I)
+_ASK = re.compile(
+    r"^(?:what|why|how|when|where|which|who|tell (?:me|us)|describe|explain|design|implement"
+    r"|give (?:me|us)|walk (?:me|us)|write|please|(?:could|can|would|did|do|have) you)\b"
+    r"|^(?:请|介绍一下|说说|谈谈|讲讲|聊聊|举个|设计一个|如何|怎么|为什么|什么是|我们(?:接下来)?聊聊)"
+    r"|^(?:那|那么|你|您|这个|再|如果|假设).{0,100}(?:哪些|如何|怎么|什么|为什么|多少|是否|能否)"
+    r"|(?:吗|呢|么|如何|是什么|怎么办|怎么样|多少|有哪些|是什么原因)[。.]?$", re.I
+)
+_HANDOFF = re.compile(
+    r"(?:any questions (?:for|to) (?:me|us)|do you have (?:any )?questions\b"
+    r"|(?:你|您).{0,12}(?:有.{0,8}[想要]问|有.{0,4}问题.{0,6}问|要问我|想问我们|反问)|反问环节)", re.I
+)
+_SOCIAL = re.compile(
+    r"^(?:hi|hello|good (?:morning|afternoon|evening)|thank(?:s| you)|bye)\b"
+    r"|^how are you(?: doing)?(?: today)?[?？.!！]*$|^(?:what )?do you mean\b"
+    r"|(?:hear me|see my screen|turn on your (?:camera|mic)|say that again|repeat (?:that|the question))"
+    r"|^(?:你好|您好|喂|早上好|谢谢|辛苦了|再见|面试结束|可以开始|我们开始|请稍等)"
+    r"|(?:听得[到见]|听[到见]我|听清[楚了]|看到.{0,4}屏幕|共享屏幕|打开摄像头|再说一遍|面试流程)"
+    r"|^(?:(?:您|你)是指|这个可以再解释|请问你们|你们团队的(?:氛围|工作节奏))", re.I
+)
+_FILLER = re.compile(
+    r"(?:ok(?:ay)?|yeah|yes|sure|right|uh+|um+|hm+|because|i|我|[嗯哦啊唔好]+|好的|可以|明白了|是的)"
+    r"[，,。.!！… ]*", re.I
+)
+
+
+# Some ASR engines put the question and first reply in a single cue.
+# Require a single direct question followed by a first-person answer.
+_COMBINED = re.compile(
+    r'([^?？。！!…"“”「」]{2,220}[?？])\s*((?:I|we)[\s’\x27]+\w+[^?？]*|我[^?？]{2,})', re.I
+)
+
+
+def _split_cue(text):
+    pair = _COMBINED.fullmatch(text)
+    if pair:
+        q, a = pair.groups()
+        if (_ASK.match(q[:-1]) and not re.search(r"\.\s", q)
+                and not re.match(r"(?:(?:I|we) (?:asked|wondered|wonder)\b|我(?:们)?(?:想问|问了))", a, re.I)):
+            return q, a
+    return (text,)
+
+
+def _turns(segments):
+    for segment in segments:
+        for raw in segment["text"].splitlines():
+            raw = raw.strip()
+            prefix = _PREFIX.match(raw)
+            if not prefix:
+                lines = _split_cue(raw)
+            elif prefix.lastgroup in {"q", "interviewer"}:
+                lines = _INLINE_ANSWER.split(raw, maxsplit=1)
+            else:
+                lines = [raw]
+            for line in lines:
+                label = _PREFIX.match(line)
+                role = label.lastgroup if label else None
+                speaker = re.sub(r"[\s_-]", "", label["speaker"]).casefold() if role == "speaker" else None
+                text = line[label.end():].strip() if label else line
+                if text or label:
+                    yield role, speaker, text, segment["start"], segment["end"]
+
+
+def _automatic(segments):
+    """Infer contiguous source spans. Break at long gaps, a role change or a new prompt."""
+    question = None
+    answers = []
+    previous_end = 0
+    handoff = False
+    for role, speaker, body, start, end in _turns(segments):
+        if _HANDOFF.search(body):
+            handoff = True
+        elif role in {"q", "interviewer"}:
+            handoff = False
+        reply = role in {"a", "candidate"}
+        # Never turn an ambiguous mixed cue into a new question for the next line.
+        mixed = role is None and ("?" in body[:-1] or "？" in body[:-1])
+        stop = handoff or mixed or not re.search(r"\w", body) or (not reply and _SOCIAL.search(body))
+        gap = previous_end > 0 and start - previous_end > 20
+        previous_end = end
+        if not stop and not gap and role in {None, "speaker"} and _FILLER.fullmatch(body):
+            continue
+
+        prompt = role == "q" or (not reply and (body.endswith(("?", "？")) or _ASK.search(body)))
+        if question and not (stop or gap):
+            t, q, asker, explicit = question
+            # A question can straddle two subtitle cues.
+            if (not answers and not reply and role != "q" and speaker == asker
+                    and not q.endswith(("?", "？", ".", "。", "！", "!"))
+                    and body.endswith(("?", "？"))):
+                question = t, q + " " + body, asker, None
+                inferred = True
+                continue
+            if not prompt and role != "interviewer" and (not speaker or speaker != asker):
+                if not answers:
+                    responder = speaker
+                if speaker is None or speaker == responder:
+                    if not answers and reply and body.endswith(("?", "？")):
+                        question = None  # Clarification or question back to the interviewer.
+                        continue
+                    if not answers and explicit == "q" and not reply:
+                        question = None  # A literal Q label expects its A label.
+                        continue
+                    answers.append(body)
+                    inferred = inferred or not reply
+                    continue
+
+        if answers:
+            yield _card(question[0], question[1], " ".join(answers), inferred=inferred)
+        question, answers = None, []
+        if prompt and not stop:
+            question = start, body, speaker, role
+            inferred = role not in {"q", "interviewer"}
+    if answers:
+        yield _card(question[0], question[1], " ".join(answers), inferred=inferred)
+
+
+def infer_review(segments: list[dict], *, mode="auto") -> dict:
+    """Find labelled pairs or mark inferred turns as drafts for manual verification."""
+    if mode not in ("auto", "labels"):
+        raise ValueError("Expected extraction mode 'auto' or 'labels'")
+    cards = list(_labelled(segments) if mode == "labels" else _automatic(segments))
+    if not cards:
+        summary = "No complete pairs found. Review the transcript or add a review file."
+    elif any(c["note"] for c in cards):
+        summary = "Automatic drafts. Verify speaker turns, topics and answers against the source."
+    else:
+        summary = "Labelled pairs. Check topic and category before comparing sessions."
     return {"summary": summary, "cards": cards}
 
 

@@ -173,6 +173,44 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 .segment time {font-size:13px;color:var(--teal);font-weight:600;line-height:1.9}
 .segment[aria-current=true] {background:#e5f2e5;box-shadow:inset 3px 0 0 var(--teal)}
 .segment:hover {background:#f0f5ee}
+.editTools,.editActions,.exportActions,.modalHeading,.modalFoot,#saveState {display:flex;align-items:center;gap:10px}
+.editTools {flex-shrink:0;gap:5px}
+.editTools .square {width:32px;height:32px;color:var(--teal)}
+.editTools .square svg {width:17px;height:17px}
+.editActions {flex-wrap:wrap;margin:17px 0 9px;gap:8px 17px}
+.exportActions {gap:16px}
+.exportActions .readLink {font-size:13px}
+#saveState {justify-content:space-between;padding:8px 22px;background:#fdf0d6;color:#66451a;font-size:13px;border-bottom:1px solid #ebd6ac}
+#saveState.stored {background:var(--soft);color:var(--pine);border-color:var(--line)}
+#saveState button {flex:none;white-space:nowrap}
+#saveState:not([hidden]) + #paper .exportActions .readLink {display:none}
+.modal {inset:0;margin:auto;width:min(620px,calc(100% - 30px));height:fit-content;max-height:calc(100% - 42px);max-height:calc(100dvh - 42px);border:1px solid var(--line);border-radius:18px;box-shadow:0 18px 55px #102b2640;overflow:hidden}
+.modalHeading {padding:21px 24px 17px;border-bottom:1px solid var(--line);justify-content:space-between;align-items:flex-start;flex:none}
+.modalHeading h2 {font-size:26px}
+.modal small,.modalHint {font-size:13px;color:var(--grey);line-height:1.55}
+.modalHeading small {display:block;overflow-wrap:anywhere;margin-top:6px}
+.modal form {display:flex;flex-direction:column;min-height:0}
+.modalBody {padding:18px 24px;min-height:0;overflow:auto;overscroll-behavior:contain;overflow-wrap:anywhere}
+.modalFoot {padding:14px 24px;border-top:1px solid var(--line);justify-content:flex-end;flex-wrap:wrap;flex:none}
+.modalFoot .remove {margin-right:auto;color:#9f372e;font-size:14px;font-weight:600;padding:8px 0}
+.modalFoot .danger {background:#983829}
+.modalFoot .danger:hover {background:#75241a}
+.formFields {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.field {display:flex;flex-direction:column;gap:5px;min-width:0}
+.field.full,.formFields .modalHint {grid-column:1/-1}
+.field label {font-size:14px;font-weight:600}
+.field input,.field textarea,.field select {border:1px solid #b9c9bd;padding:9px 11px;border-radius:8px;width:100%;background:#fdfffc;line-height:1.5;color:var(--ink);font-size:16px}
+.field textarea {min-height:58px;resize:vertical}
+.field select {appearance:auto}
+.field input:read-only {color:var(--grey);background:#f3f5f0}
+.modalHint {background:var(--soft);padding:12px 14px;border-radius:9px;color:var(--pine)}
+.modalHint.warn {background:#fff0d6;color:#60441b}
+.downloadOption {padding:18px 0}
+.downloadOption+.downloadOption {border-top:1px solid var(--line);padding-bottom:4px}
+.downloadOption p {font-size:14px;color:var(--grey);margin-top:8px}
+.confirmText {font-size:15px;line-height:1.65}
+#confirm {width:min(470px,calc(100% - 30px))}
+#drawerTitle .readLink {font-size:13px}
 @media(max-width:1150px){
  #shell {grid-template-columns:78px 258px minmax(0,1fr)}
  .rail {padding:17px 6px 10px}
@@ -226,6 +264,23 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 }
 @media(min-width:821px){#smallClose {display:none}}
 @media(max-width:650px){
+ .topline {flex-wrap:wrap}
+ .exportActions .local {display:none}
+ .exportActions {margin-left:auto}
+ .editTools {gap:2px}
+ .editTools .square {height:35px;width:35px}
+ .editActions {margin-top:12px}
+ .modal {width:100%;border-radius:15px 15px 0 0;max-height:96dvh;margin:auto auto 0}
+ .modalHeading {padding:16px 15px 13px}
+ .modalHeading h2 {font-size:23px}
+ .modalBody {padding:14px 15px}
+ .modalFoot {padding:12px 15px max(12px,env(safe-area-inset-bottom));gap:9px}
+ .modalFoot .outline,.modalFoot .action {padding:9px 12px}
+ .formFields {gap:13px 10px}
+ .field label {font-size:13px}
+ .field input,.field textarea,.field select {padding:8px}
+ #saveState {padding:6px 14px;font-size:12px}
+ #confirm {border-radius:15px;margin:auto}
  .pair {grid-template-columns:minmax(0,1fr);gap:20px}
  .titleRow {flex-wrap:wrap}
  .titleRow h1 {font-size:32px}
@@ -260,6 +315,7 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
   </aside>
   <main>
     <div id="mobile"></div>
+    <div id="saveState" role="status" hidden></div>
     <div id="paper" tabindex="0"><div id="content"></div></div>
   </main>
 </div>
@@ -268,11 +324,18 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
   <div id="transport"></div>
   <div id="lines" tabindex="0"></div>
 </dialog>
+<dialog class="modal" id="editor" aria-labelledby="editorTitle"></dialog>
+<dialog class="modal" id="confirm" aria-labelledby="confirmTitle"></dialog>
+<dialog class="modal" id="export" aria-labelledby="exportTitle"></dialog>
 <script type="application/json" id="atlas">__ATLAS_DATA__</script>
 <script>
 'use strict';
 (() => {
 const $=id=>document.getElementById(id);
+// Take the clean reader before rendering interviews, searches or practice drafts.
+const original=document.documentElement.cloneNode(true);
+original.querySelector('#atlas').textContent='';
+const payload=JSON.parse($('atlas').textContent);
 const el=(name,cls,...children)=>{
   const n=document.createElement(name);
   if(cls)n.className=cls;
@@ -282,6 +345,8 @@ const el=(name,cls,...children)=>{
 const text=x=>String(x??'');
 const secs=x=>Number.isFinite(+x)?Math.max(0,+x):0;
 const paths={
+ add:'M12 5v14M5 12h14',
+ download:'M12 3v12m-5-5 5 5 5-5M4 15v6h16v-6',
  atlas:'M3 5c4 0 7-2 9-2 3 0 4 2 9 2v14c-5 0-6-2-9-2-2 0-5 2-9 2V5zM3 9c4 0 7-2 9-2 3 0 4 2 9 2M3 13c4 0 7-2 9-2 3 0 4 2 9 2M12 3v14',
  topics:'M3 5h13v10h-5l-4 4v-4H3zM19 8h2v11h-3v3l-3-3h-2M7 9h5',
  sessions:'M4 5v14m4-14v14m4-14v14m3-13 5 13',
@@ -328,17 +393,21 @@ const categories={
  coding:['Coding','算法与编码'],scenarios:['Scenarios','场景设计'],behavioral:['Behavioral','行为面试']
 };
 const hasTime=line=>!!(line&&(line.t||line.end));
-const sessions=JSON.parse($('atlas').textContent).sessions.map(s=>{
-  const session={name:text(s.name),id:text(s.id),date:text(s.date),summary:text(s.summary),
+const sessions=payload.sessions.map(s=>{
+  const session={raw:s,name:text(s.name),id:text(s.id),date:text(s.date),summary:text(s.summary),
     media:mediaPath(s.audio),lines:s.segments.map((x,index)=>({t:secs(x.start),end:secs(x.end),body:text(x.text),index}))};
   // Index timed cues separately so plain-text continuations stay in reading order.
   session.timeline=session.lines.filter(hasTime).sort((x,y)=>x.t-y.t);
-  session.cards=s.cards.map(c=>({session,q:text(c.q),a:text(c.a),note:text(c.note),t:secs(c.t),
+  session.cards=s.cards.map(c=>({session,raw:c,q:text(c.q),a:text(c.a),note:text(c.note),t:secs(c.t),
     topic:text(c.topic).trim()||text(c.q),cat:Object.hasOwn(categories,c.category)?c.category:'fundamentals'}));
   return session;
 });
-const all=sessions.flatMap(s=>s.cards);
-const topics=[...new Set(all.map(c=>c.topic))];
+let all,topics;
+function refreshIndex(){
+  all=sessions.flatMap(s=>s.cards);
+  topics=[...new Set(all.map(c=>c.topic))];
+}
+refreshIndex();
 const drafts=new Map();
 let lang='en',mode=all.length?'topics':'sessions',topic='',cat='',narrow='',selected=sessions[0],quiz=null;
 let terms=[],pattern=null,pair=[],answers=[],related=[],matches=[],groups=[],reveal=false,debounce;
@@ -501,10 +570,199 @@ function directory(){
     if(diff<0||diff+active.offsetHeight>choices.clientHeight)choices.scrollTop+=diff-12;
   }
 }
+// Only the review fields cross the CLI boundary. The full HTML keeps source metadata.
+const editor=$('editor'),confirmBox=$('confirm'),exportsBox=$('export');
+let pending=false,lastDownload='',changedForm=()=>false;
+function leaveWarning(event){
+  if(!pending&&!changedForm())return;
+  event.preventDefault();event.returnValue=true;
+}
+function watchChanges(){
+  if(pending||changedForm())window.addEventListener('beforeunload',leaveWarning);
+  else window.removeEventListener('beforeunload',leaveWarning);
+}
+function showStatus(){
+  const status=$('saveState');
+  status.hidden=!pending&&!lastDownload;
+  if(status.hidden)return;
+  status.classList.toggle('stored',!pending);
+  const line=pending?T('Updated in this tab. Export before closing or reloading.','已在当前页更新。关闭或刷新前请导出，否则修改会丢失。'):
+    T(lastDownload+' download requested. Check the file before closing.',lastDownload+' 已请求下载，关闭前请检查文件。');
+  status.replaceChildren(el('span','',line),btn('readLink',T('Export','导出'),exportMenu,'download'));
+}
+function heading(id,title,sub,close){
+  const h=el('h2','',title);h.id=id+'Title';
+  const x=named(btn('square','',close,'close'),T('Close','关闭'));
+  return el('div','modalHeading',el('div','',h,sub?el('small','',sub):null),x);
+}
+function ask(title,detail,yes,commit){
+  const dismiss=()=>confirmBox.close();
+  const no=btn('outline',T('Cancel','取消'),dismiss);
+  const ok=btn('action danger',yes,()=>{dismiss();commit()});
+  confirmBox.replaceChildren(heading('confirm',title,'',dismiss),el('p','modalBody confirmText',detail),el('div','modalFoot',no,ok));
+  confirmBox.showModal();no.focus();
+}
+function closeEditor(){
+  editor.close();editor.replaceChildren();
+  changedForm=()=>false;watchChanges();
+}
+function dismissEditor(){
+  if(!changedForm()){closeEditor();return}
+  ask(T('Discard changes?','放弃修改？'),T('Changes in this form have not been applied.','编辑框中的修改尚未应用。'),T('Discard','放弃修改'),closeEditor);
+}
+editor.oncancel=event=>{event.preventDefault();dismissEditor()};
+function plainCard(c){
+  return {t:c.t,q:c.q,a:c.a,topic:c.topic,category:c.cat,note:c.note};
+}
+function updateSession(s,c){
+  s.raw.edited=true;s.raw.summary=s.summary;
+  s.cards.sort((x,y)=>x.t-y.t);
+  s.raw.cards=s.cards.map(item=>{delete item.line;return item.raw});
+  pending=true;lastDownload='';
+  closeEditor();refreshIndex();
+  selected=s;cat=narrow=search.value='';
+  if(c&&mode==='topics'){
+    topic=c.topic;
+    if(!pair.includes(c)||pair.some(p=>p.topic!==topic))pair=[];
+  }else if(c&&mode==='practice'){
+    narrow=c.topic;quiz=c;reveal=true;
+  }else mode='sessions';
+  render();
+  if(c&&mode==='sessions'){
+    const card=page.querySelectorAll('article')[s.cards.indexOf(c)];
+    card?.scrollIntoView({block:'nearest'});
+  }
+}
+function openEditor(s,kind,c=null,initial=null){
+  const summary=kind==='summary';
+  const title=summary?T('Edit summary','编辑场次总结'):c?T('Edit card','编辑卡片'):T('Add card','新增卡片');
+  const form=el('form'),body=el('div','modalBody formFields');
+  form.autocomplete='off';form.spellcheck=false;
+  const inputs=new Map(),baseline=new Map();
+  function field(key,label,value,tag='textarea',rows=2,full=true){
+    const input=el(tag);input.id='field-'+key;input.name=key;
+    input.autocomplete='off';input.spellcheck=false;
+    if(tag==='textarea')input.rows=rows;
+    if(tag==='select')for(const code of Object.keys(categories))input.add(new Option(trCategory(code),code));
+    input.value=value;
+    input.required=!['note','summary'].includes(key);
+    input.oninput=()=>input.setCustomValidity('');
+    inputs.set(key,input);baseline.set(key,input.value);
+    const caption=el('label','',label);caption.htmlFor=input.id;
+    const wrapper=el('div',full?'field full':'field',caption,input);
+    body.append(wrapper);return input;
+  }
+  if(summary)field('summary',T('Session summary','场次总结'),s.summary,'textarea',7);
+  else{
+    const maximum=s.lines.reduce((v,l)=>Math.max(v,l.end),0);
+    const t=field('t',T('Time in seconds','起点秒数'),c?.t??initial?.t??0,'input',1,false);
+    t.type='number';t.min='0';t.max=String(maximum);t.step='any';t.readOnly=maximum===0;
+    t.parentElement.append(el('small','',maximum?T('Range 0–','有效范围 0–')+maximum:T('Untimed transcript','无时间戳，固定为 0')));
+    field('category',T('Category','分类'),c?.cat??(cat||'projects'),'select',1,false);
+    const topicField=field('topic',T('Topic','主题'),c?.topic??narrow,'input');
+    const options=el('datalist');options.id='topicNames';
+    for(const name of topics)options.append(new Option(name,name));
+    topicField.setAttribute('list',options.id);
+    topicField.parentElement.append(options,el('small','',T('Use the same topic to compare answers across interviews.','使用相同主题即可跨场对照。')));
+    field('q',T('Question','问题'),c?.q??initial?.body??'');
+    field('a',T('Your answer','当时回答'),c?.a??'','textarea',3);
+    field('note',T('Next time (optional)','复练建议（选填）'),c?.note??'');
+  }
+  body.append(el('p','modalHint',T('Changes apply to this tab. Download a copy to keep them.','保存后只更新当前页面。请导出副本以保留修改。')));
+  const save=el('button','action',T('Apply changes','保存到当前页'));save.type='submit';
+  const foot=el('div','modalFoot',btn('outline',T('Cancel','取消'),dismissEditor),save);
+  if(c)foot.prepend(btn('remove',T('Delete card','删除卡片'),()=>{
+    ask(T('Delete this card?','确认删除这张卡片？'),
+      T('The original transcript will stay in the session. This removes the question and its review from this copy.','原始转写会保留。当前副本将移除这道题和相关复盘。'),
+      T('Delete card','确认删除'),()=>{
+        s.cards=s.cards.filter(row=>row!==c);drafts.delete(c);updateSession(s,null);
+      });
+  }));
+  form.append(body,foot);
+  changedForm=()=>[...inputs].some(([k,input])=>input.value!==baseline.get(k));
+  form.oninput=watchChanges;form.onchange=watchChanges;
+  form.onsubmit=event=>{
+    event.preventDefault();
+    for(const [key,input] of inputs){
+      if(input.required&&!input.value.trim()){
+        input.setCustomValidity(T('Enter a value. Spaces alone are not valid.','请填写内容，不能只输入空格。'));
+        input.reportValidity();return;
+      }
+    }
+    const value=key=>inputs.get(key).value.trim();
+    if(summary){
+      if(value('summary')===s.summary){closeEditor();return}
+      s.summary=value('summary');updateSession(s,null);return;
+    }
+    const row={t:Number(value('t')),q:value('q'),a:value('a'),topic:value('topic'),category:value('category'),note:value('note')};
+    if(c&&Object.entries(row).every(([k,v])=>plainCard(c)[k]===v)){closeEditor();return}
+    let current=c;
+    if(!current){current={session:s,raw:{}};s.cards.push(current)}
+    Object.assign(current.raw,row);
+    Object.assign(current,{t:row.t,q:row.q,a:row.a,topic:row.topic,cat:row.category,note:row.note});
+    updateSession(s,current);
+  };
+  editor.replaceChildren(heading('editor',title,s.name,dismissEditor),form);
+  editor.showModal();body.scrollTop=0;
+}
+function cardTools(c){
+  const edit=named(btn('square','',()=>openEditor(c.session,'card',c),'pencil'),T('Edit card','编辑卡片'));
+  return el('div','editTools',jump(c),edit);
+}
+function editedReviews(){
+  return sessions.filter(s=>s.raw.edited===true).map(s=>({
+    id:s.id,revision:s.raw.revision,summary:s.summary,cards:s.cards.map(plainCard)
+  }));
+}
+function offlineDocument(){
+  const copy=original.cloneNode(true);
+  // The data block is raw text in HTML. Escape every opening angle bracket.
+  copy.querySelector('#atlas').textContent=JSON.stringify(payload).replaceAll('<','\\u003c');
+  return '<!doctype html>\n'+copy.outerHTML+'\n';
+}
+function exportMenu(){
+  const close=()=>exportsBox.close();
+  const reviews=editedReviews();
+  const canExport=reviews.length>0&&reviews.every(r=>/^[a-f0-9]{12}$/.test(r.id)&&/^[a-f0-9]{64}$/.test(r.revision));
+  const body=el('div','modalBody');
+  const message=el('p','modalHint'+(pending?' warn':''),
+    pending?T('Your latest edits are in this tab. Download a copy before you close or refresh it.','最近修改仅在当前页。关闭或刷新前请下载副本。'):
+    T('Downloads stay on this device. The original files are unchanged.','文件只在本机下载，原文件保持不变。'));
+  message.setAttribute('role','status');
+  function download(html){
+    const filename=html?'interview-atlas-edited.html':'interview-atlas-edits.json';
+    try{
+      const content=html?offlineDocument():JSON.stringify({format:'interview-atlas-edits-v1',reviews},null,2)+'\n';
+      const uri=URL.createObjectURL(new Blob([content],{type:html?'text/html;charset=utf-8':'application/json;charset=utf-8'}));
+      const link=el('a');link.download=filename;link.href=uri;document.body.append(link);
+      try{link.click()}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(uri),60000)}
+      pending=false;lastDownload=html?'HTML':'JSON';watchChanges();showStatus();
+      message.className='modalHint';
+      message.textContent=T('Download requested for '+filename+'. Verify that it finished before closing.','已请求下载 '+filename+'。关闭前请确认文件已保存。');
+    }catch{
+      message.className='modalHint warn';
+      message.textContent=T('Download could not start. Keep this tab open and try again.','下载未能启动。请保留当前页面并重试。');
+    }
+  }
+  const html=btn('action',T('Download edited HTML','下载编辑版 HTML'),()=>download(true),'download');
+  const json=btn('outline',T('Export edits JSON','导出修改 JSON'),()=>download(false),'download');
+  json.disabled=!canExport;
+  const jsonHelp=!reviews.length?T('No manual edits yet. Edit a card or session summary first.','还没有手动修改。请先编辑卡片或场次总结。'):
+    !canExport?T('Missing review metadata. Download the HTML copy instead.','缺少版本信息，请使用 HTML 副本。'):
+    T('Includes cards and summaries from '+meetings(reviews.length)+'. Use with --edits to rebuild your library.','包含 '+meetings(reviews.length)+' 的完整卡片与总结。用 --edits 重建知识库。');
+  body.append(message,
+    el('section','downloadOption',html,el('p','',T('Includes every transcript and review. Place this file beside index.html to keep audio links working. Audio files stay separate.','包含全部转写和复盘。请把下载的文件放在原 index.html 同一目录，确保音频链接可用。音频文件单独保存。'))),
+    el('section','downloadOption',json,el('p','',jsonHelp)));
+  exportsBox.replaceChildren(heading('export',T('Export a copy','导出副本'),T('Local only. Practice drafts are excluded.','仅在本机处理，不含复练草稿。'),close),body);
+  exportsBox.showModal();
+}
 function strip(title){
   const crumb=el('div','inline crumb',icon(mode),title);
   if(mode==='topics'&&pair.length)crumb.append(icon('right','sep'),trCategory(pair[0].cat));
-  page.append(el('div','topline',crumb,el('span','inline local',icon('local'),T('Local only','仅限本机'))));
+  const tools=el('div','exportActions',el('span','inline local',icon('local'),T('Local only','仅限本机')),
+    btn('readLink',T('Export','导出'),exportMenu,'download'));
+  page.append(el('div','topline',crumb,tools));
+  showStatus();
 }
 function intro(title,detail,control){
   page.append(el('div','titleRow',marked('h1','',title),control),detail);
@@ -527,7 +785,7 @@ function response(c){
 }
 function sheet(c,byTopic){
   const ref=byTopic?sourceName(c):btn('topicTag',c.topic,()=>goTopic(c.topic));
-  const d=el('article','sheet',el('div','keyline',ref,jump(c)),marked('h3','question',c.q),...response(c));
+  const d=el('article','sheet',el('div','keyline',ref,cardTools(c)),marked('h3','question',c.q),...response(c));
   if(!byTopic)d.append(el('div','caption',btn('readLink',rehearse(),()=>startPractice(c),'practice')));
   return d;
 }
@@ -565,6 +823,9 @@ function sessionDetail(){
   const s=selected,filtered=answers.filter(c=>c.session===s);
   const hits=related.find(x=>x.s===s)?.lines??[];
   intro(s.name,el('div','heroMeta',icon('clock'),date(s)+' · '+questions(s.cards.length)),btn('action',T('Transcript','查看转写'),()=>openRecord(s,hits[0]?.t??0,false,s.lines.indexOf(hits[0])),'transcript'));
+  page.append(el('div','editActions',
+    btn('light',T('Add card','新增卡片'),()=>openEditor(s,'card'),'add'),
+    btn('readLink',T('Edit summary','编辑总结'),()=>openEditor(s,'summary'),'pencil')));
   if(s.summary)page.append(marked('p','summary',s.summary));
   if(hits.length)previews(s,hits);
   if(filtered.length){
@@ -601,7 +862,7 @@ function practice(){
     b.disabled=!answers[i+delta];steps.append(b);
   }
   box.append(el('div','practiceAction',flip,steps));
-  if(reveal)box.append(el('div','sectionHead',sourceName(c),jump(c)),...response(c));
+  if(reveal)box.append(el('div','sectionHead',sourceName(c),cardTools(c)),...response(c));
   page.append(box);
 }
 function draw(top=true){
@@ -640,7 +901,11 @@ function openRecord(s,t,autoplay,target=-1){
   release();const media=s.media;
   const h=el('h2','',s.name);h.id='record';
   const close=named(btn('square','',()=>drawer.close(),'close'),T('Close','关闭'));
-  $('drawerTitle').replaceChildren(el('div','',el('small','',T('Transcript','转写原文')+' · '+date(s)),h),close);
+  const add=btn('readLink',T('Add card from this line','用当前行新增卡片'),()=>{
+    const line=s.lines[active]??s.lines[0];
+    drawer.close();goSession(s);openEditor(s,'card',null,line);
+  },'add');
+  $('drawerTitle').replaceChildren(el('div','',el('small','',T('Transcript','转写原文')+' · '+date(s)),h,s.lines.length?add:null),close);
   transport.replaceChildren();lines.replaceChildren();
   lines.setAttribute('aria-label',T('Transcript','转写原文'));
   const frag=document.createDocumentFragment();

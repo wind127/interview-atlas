@@ -35,7 +35,10 @@ def _time(t: float, ms=False):
 
 
 def _link(s, t, card=None):
-    suffix = "" if card is None else f"&card={s['cards'].index(card)}"
+    suffix = ""
+    if card is not None:
+        index = next(i for i, row in enumerate(s["cards"]) if row is card)
+        suffix = f"&card={index}"
     label = _time(t) if t or s["segments"][0]["end"] else "Transcript"
     return f"[{label}](../index.html#id={s['id']}&t={int(t)}{suffix})"
 
@@ -70,7 +73,7 @@ def _transcript(folder: Path, s: dict):
     review = {k: s[k] for k in ("name", "date", "summary", "cards") if s[k]}
     review.setdefault("cards", [])
     # An empty automatic draft must not suppress future label parsing or model runs.
-    kind = "review" if s["cards"] or s["method"] == "sidecar" else "draft"
+    kind = "review" if s["cards"] or s["method"] in {"sidecar", "edited"} else "draft"
     _write(folder / f"{s['id']}.{kind}.json", _json(review))
     return path.name
 

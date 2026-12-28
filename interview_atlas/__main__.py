@@ -15,8 +15,9 @@ from pathlib import Path
 from . import __version__
 from .archive import export
 from .demo import demo_sessions
-from .ingest import prepare_media, read_transcript
-from .review import infer_review, model_review, read_review
+from .incremental import Store, apply_edit, digest, file_hash, read_edits
+from .ingest import prepare_media, read_transcript, transcribe_audio
+from .review import infer_review, model_review, read_review, validate_review
 
 MEDIA = {".mp4", ".m4a", ".mov", ".mkv", ".webm", ".avi", ".mp3", ".wav",
          ".flac", ".ogg", ".aac", ".opus", ".m4v", ".wmv"}
@@ -24,7 +25,8 @@ TEXT = {".txt", ".srt", ".vtt"}
 
 
 def _local(value: Path) -> Path:
-    if value.as_posix().startswith("//") or re.match(r"^[a-zA-Z][\w+.-]+:", value.as_posix()):
+    normalized = value.as_posix().replace("\\", "/")
+    if normalized.startswith("//") or re.match(r"^[a-zA-Z][\w+.-]+:", normalized):
         raise ValueError("Choose a local folder.")
     return value.resolve()
 
@@ -79,58 +81,166 @@ def _date_from(stem: str) -> str:
         return ""
 
 
-def collect(args, root: Path, out: Path):
-    sessions = []
-    used = set()
-    groups = discover(root)
-    for i, (key, files) in enumerate(groups, 1):
-        print(f"Reading session {i}/{len(groups)}", file=sys.stderr, flush=True)
-        uid = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
-        if uid in used:
-            raise ValueError("Duplicate session identifier. Rename one input.")
-        used.add(uid)
-        audio = None
-        segments = read_transcript(files["text"]) if "text" in files else []
-        if "media" in files:
-            audio = f"02-audio/{uid}.m4a"
-            speech = prepare_media(files["media"], out / audio, transcribe=not segments,
-                                   model=args.model, device=args.device,
-                                   language=args.language, offline=args.offline)
+def _fingerprints(files: dict) -> dict:
+    return {k: (p.suffix.lower(), file_hash(p)) for k, p in files.items()}
+
+
+def _load_source(args, files, marks, previous, old, audio, counts):
+    media_key = digest(["aac-1", marks["media"]]) if audio else None
+    if "text" in files:
+        text_key = digest(["text-1", marks["text"]])
+    else:
+        text_key = digest(["speech-1", media_key, args.model, args.device, args.language])
+    reused = old.get("text_key") == text_key
+    segments = old["segments"] if reused else []
+    if reused:
+        counts["transcripts"] += 1
+    elif "text" in files:
+        segments = read_transcript(files["text"])
+    if audio:
+        settings = dict(model=args.model, device=args.device, language=args.language,
+                        offline=args.offline)
+        if previous and media_key == old.get("media_key") and previous.restore_audio(old, audio):
+            counts["audio"] += 1
+            if not segments:
+                segments = transcribe_audio(audio, **settings)
+        else:
+            speech = prepare_media(files["media"], audio, transcribe=not segments, **settings)
             if not segments:
                 segments = speech
+    return media_key, text_key, segments
+
+
+def _review(args, files, session, old, edits, counts):
+    uid, rows = session["id"], session["segments"]
+    # A new manual edit or an inherited, source-matched edit wins over automation.
+    same = old.get("revision") == session["revision"]
+    if uid in edits:
         if "review" in files:
-            review = read_review(files["review"], segments)
-            method = "sidecar"
-        elif args.ollama:
-            review = model_review(segments, args.ollama)
-            method = "ollama"
-        else:
-            review = infer_review(segments)
-            method = "labels" if review["cards"] else "transcript"
-        stem = key.rsplit("/", 1)[-1]
-        sessions.append(dict(
-            id=uid, name=review.get("name", key), date=review.get("date", _date_from(stem)),
-            summary=review["summary"], cards=review["cards"], method=method,
-            audio=audio, segments=segments, source=key,
-        ))
+            session.update(read_review(files["review"], rows))
+        apply_edit(session, edits[uid])
+        counts["applied"] += 1
+        return
+    if not same and old.get("method") == "edited":
+        print(f"Source changed for {uid}. Prior edits remain in the earlier archive.",
+              file=sys.stderr)
+        counts["stale"] += 1
+    if same and (old["method"] == "edited" or old["review_key"] == session["review_key"]):
+        session.update(validate_review(old["review"], rows), method=old["method"],
+                       edited=old["method"] == "edited")
+        counts["reviews"] += 1
+    elif "review" in files:
+        session.update(read_review(files["review"], rows), method="sidecar")
+    elif args.ollama:
+        session.update(validate_review(model_review(rows, args.ollama), rows), method="ollama")
+    else:
+        session.update(validate_review(infer_review(rows, mode=args.extract), rows))
+        draft = any(c["note"].startswith("[Auto draft") for c in session["cards"])
+        session["method"] = "auto" if draft else "labels" if session["cards"] else "transcript"
+
+
+def _record(session, media_key, text_key, audio):
+    return dict(
+        id=session["id"], revision=session["revision"], media_key=media_key, text_key=text_key,
+        audio_hash=file_hash(audio) if audio else None, segments=session["segments"],
+        review_key=session.pop("review_key"), method=session["method"],
+        review={k: session[k] for k in ("name", "date", "summary", "cards") if session[k]
+                or k in {"cards", "summary"}},
+    )
+
+
+def _check_ids(ids, edits):
+    if len(set(ids)) != len(ids):
+        raise ValueError("Duplicate session identifier. Rename one input.")
+    if set(edits).difference(ids):
+        raise ValueError("The edits include an unknown session. Check the input folder and stems.")
+
+
+def collect(args, root: Path, out: Path, edits, counts, previous, cache):
+    sessions = []
+    groups = discover(root)
+    ids = [hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] for key, _ in groups]
+    _check_ids(ids, edits)
+    archive = Store(out, create=True)
+    pending = []
+    for i, (uid, (key, files)) in enumerate(zip(ids, groups), 1):
+        print(f"Reading session {i}/{len(groups)} [{uid}]", file=sys.stderr, flush=True)
+        old = previous.load(uid) if previous else {}
+        marks = _fingerprints(files)
+        relative = f"02-audio/{uid}.m4a" if "media" in files else None
+        audio = out / relative if relative else None
+        media_key, text_key, segments = _load_source(
+            args, files, marks, previous, old, audio, counts)
+        # Model options are hashed here. Never persist a user-supplied model path.
+        revision = digest([uid, media_key, segments, marks.get("review")])
+        strategy = "sidecar" if "review" in files else args.extract
+        session = dict(id=uid, name=key, source=key, date=_date_from(key.rsplit("/", 1)[-1]),
+                       segments=segments, audio=relative, edited=False, revision=revision,
+                       review_key=digest(["cards-2", strategy, args.ollama, text_key]))
+        _review(args, files, session, old, edits, counts)
+        state = _record(session, media_key, text_key, audio)
+        archive.save(state)
+        if cache:
+            # Do not persist a partially validated batch of imported edits.
+            if uid in edits:
+                pending.append((state, audio))
+            else:
+                cache.save(state, audio)
+        sessions.append(session)
+    for state, audio in pending:
+        cache.save(state, audio)
     return sorted(sessions, key=lambda s: (not s["date"], s["date"], s["source"]))
+
+
+def _demo(edits, counts):
+    sessions = demo_sessions()
+    _check_ids([s["id"] for s in sessions], edits)
+    for session in sessions:
+        uid = session["id"]
+        session.update(revision=digest([uid, session["segments"]]), edited=False)
+        if uid in edits:
+            apply_edit(session, edits[uid])
+            counts["applied"] += 1
+    return sessions
+
+
+def _separate(paths):
+    for i, a in enumerate(paths):
+        for b in paths[i + 1:]:
+            if a == b or a in b.parents or b in a.parents:
+                raise ValueError("Use separate, non-overlapping input, output and reuse/cache folders.")
 
 
 def build(args):
     output = _local(args.output)
     if output.exists() or args.output.is_symlink():
         raise ValueError("Output already exists. Choose a new folder to keep the previous archive.")
-    root = _local(args.input) if args.command == "build" else None
-    if root and not root.is_dir():
-        raise ValueError("Input must be a folder.")
-    if root and (root == output or root in output.parents or output in root.parents):
-        raise ValueError("Use separate input and output folders.")
+    edits = read_edits(_local(args.edits) if args.edits else None)
+    root = previous = cache = None
+    counts = dict(audio=0, transcripts=0, reviews=0, applied=0, stale=0)
+    if args.command == "build":
+        root = _local(args.input)
+        if not root.is_dir():
+            raise ValueError("Input must be a folder.")
+        if args.reuse or args.cache:
+            store = _local(args.reuse or args.cache)
+            _separate([root, output, store])
+            if args.cache:
+                cache = Store(store, create=True, owner=digest(["cache", str(root)]))
+                previous = cache
+            else:
+                previous = Store(store)
+        else:
+            _separate([root, output])
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".atlas-") as tmp:
         stage = Path(tmp) / "archive"
         stage.mkdir(mode=0o700)
         (stage / "02-audio").mkdir()
-        sessions = collect(args, root, stage) if root else demo_sessions()
+        if root:
+            sessions = collect(args, root, stage, edits, counts, previous, cache)
+        else:
+            sessions = _demo(edits, counts)
         export(stage, sessions)
         if output.exists() or output.is_symlink():
             raise ValueError("Output was created by another process.")
@@ -139,10 +249,16 @@ def build(args):
     unit = "session" if len(sessions) == 1 else "sessions"
     card_unit = "card" if total == 1 else "cards"
     print(f"{len(sessions)} {unit}, {total} {card_unit}")
+    if previous:
+        print("Reused: {audio} audio, {transcripts} transcripts, {reviews} reviews".format(**counts))
+    if counts["applied"]:
+        print("Imported edits for {applied} session(s).".format(**counts))
+    if counts["stale"]:
+        print("Changed sources with prior edits: {stale}. Verify the new cards.".format(**counts))
     print(output / "index.html")
     missing = sum(not s["cards"] for s in sessions)
     if missing:
-        print(f"Sessions without cards: {missing}. Search the transcripts or add .review.json files.")
+        print(f"Sessions without cards: {missing}. Search the transcripts or add a review in the reader.")
 
 
 def main(argv=None):
@@ -154,11 +270,18 @@ def main(argv=None):
     job.add_argument("input", type=Path)
     for p in (job, demo):
         p.add_argument("-o", "--output", required=True, type=Path, help="A new output folder.")
+        p.add_argument("--edits", type=Path, help="Apply an edits JSON downloaded from the reader.")
+    reuse = job.add_mutually_exclusive_group()
+    reuse.add_argument("--reuse", type=Path, help="Read unchanged sessions from a previous archive.")
+    reuse.add_argument("--cache", type=Path, help="Checkpoint completed sessions in a private folder.")
     job.add_argument("--model", default="small", help="Whisper model name or local model directory.")
     job.add_argument("--device", default="cpu", choices=("cpu", "cuda", "auto"))
     job.add_argument("--language", help="Speech language code, e.g. zh or en. Default: detect.")
     job.add_argument("--offline", action="store_true", help="Require cached or local Whisper weights.")
-    job.add_argument("--ollama", metavar="MODEL", help="Draft cards with a trusted local Ollama server.")
+    review = job.add_mutually_exclusive_group()
+    review.add_argument("--extract", choices=("auto", "labels"), default="auto",
+                        help="Draft likely exchanges or accept strict labelled pairs only.")
+    review.add_argument("--ollama", metavar="MODEL", help="Draft cards with a trusted local Ollama server.")
     args = parser.parse_args(argv)
     try:
         build(args)

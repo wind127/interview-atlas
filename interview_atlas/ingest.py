@@ -175,6 +175,12 @@ def prepare_media(
     _extract(source, audio)
     if not transcribe:
         return []
+    return transcribe_audio(audio, model=model, device=device, language=language, offline=offline)
+
+
+def transcribe_audio(audio: Path, *, model: str, device: str, language: str | None,
+                     offline: bool) -> list[dict]:
+    """Recognize existing audio when only speech settings changed."""
     try:
         engine = _whisper(model, device, offline)
         segments, _ = engine.transcribe(

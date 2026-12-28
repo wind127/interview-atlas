@@ -13,6 +13,7 @@
 !/docs/*.md
 !/docs/demo.png
 !/tests/test_*.py
+!/tests/browser.cjs
 !/examples/sample.srt
 !/examples/sample.review.json
 !/.github/workflows/tests.yml
