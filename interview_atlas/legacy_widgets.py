@@ -30,6 +30,7 @@ class Diagram:
         self.model = _shape("svg", attrs)
         self.stack = [self.model]
         self.ignored = []
+        self.text = []
 
     def start(self, tag, attrs):
         if self.ignored or tag not in _SHAPES or len(self.stack) >= 48:
@@ -42,6 +43,7 @@ class Diagram:
     def data(self, value):
         if not self.ignored and self.stack[-1]["tag"] in {"text", "tspan", "title", "desc"}:
             self.stack[-1]["children"].append(value)
+            self.text.append(value)
 
     def end(self, tag):
         if self.ignored:
@@ -55,6 +57,7 @@ class Diagram:
 class Question:
     def __init__(self, tag, attrs):
         self.tag = tag
+        self.text = []
         self.legend = []
         self.fallback = attrs.get("data-ask")
         self.options = []
@@ -63,6 +66,8 @@ class Question:
         self.title = False
 
     def start(self, tag, attrs):
+        if tag in ("legend", "div", "p", "li"):
+            self.text.append(" ")
         if tag == "legend":
             self.title = True
         elif tag == "label":
@@ -75,12 +80,15 @@ class Question:
                                      label=self.label, id=attrs.get("id")))
 
     def data(self, value):
+        self.text.append(value)
         if self.title:
             self.legend.append(value)
         if self.label is not None:
             self.label.append(value)
 
     def end(self, tag):
+        if tag in ("legend", "div", "p", "li"):
+            self.text.append(" ")
         if tag == "legend":
             self.title = False
         if tag == "label":

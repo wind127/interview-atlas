@@ -11,7 +11,8 @@ const overview=(()=>{
   const scope=location.pathname+':'+JSON.stringify(archiveIdentity);
   const storageKey='interview-atlas:notes:v2:'+scope,prefsKey='interview-atlas:display:v1:'+scope;
   const draftKey='interview-atlas:pending-comment:v1:'+scope;
-  let recovering=false,detachedDraft;
+  const detachedDrafts=new Map();
+  let recovering=false;
   const kinds=()=>({suggestion:T('Suggestion','建议'),keep:T('Keep','保留'),question:T('Question','疑问'),concern:T('Concern','关注')});
   const comment=()=>T('Comment','评论');
   const tag=kind=>kind==='comment'?comment():kinds()[kind];
@@ -50,8 +51,9 @@ const overview=(()=>{
   function articleFor(panel){
     if(!panel.legacyBlocks)return markdown(panel.text);
     const article=el('article','prose');
+    const breaks=new Set((panel.widgets||[]).filter(w=>!w.inline).map(w=>w.before));
     function append(parent,i){
-      const {tag,text,code,parts,ordered}=panel.legacyBlocks[i];
+      const {tag,text,code,parts,ordered,listId}=panel.legacyBlocks[i];
       let node;
       if(tag==='table'){
         const table=markdown(text);
@@ -60,7 +62,12 @@ const overview=(()=>{
       }else{
         if(tag==='li'){
           const list=ordered?'ol':'ul';
-          if(parent.lastElementChild?.localName!==list)parent.append(el(list));
+          const last=parent.lastChild;
+          if(last?.localName!==list||last.dataset.ovList!==String(listId)||breaks.has(i)){
+            const group=el(list);
+            group.dataset.ovList=listId;
+            parent.append(group);
+          }
           parent=parent.lastElementChild;
         }
         const allowed=['li','h1','h2','h3','h4','h5','h6','blockquote','dt','dd','figure','div'];
@@ -68,12 +75,24 @@ const overview=(()=>{
         if(parts){
           for(const part of parts){
             if(typeof part==='number')append(node,part);
+            else if(part&&typeof part==='object'){
+              const slot=el('span');
+              slot.dataset.ovWidget=part.widget;
+              const widget=panel.widgets[part.widget];
+              if(widget.kind==='diagram')slot.append(boardWidgets.drawing(widget.data));
+              node.append(slot);
+            }
             else if(part)appendProse(node,part);
           }
         }else if(tag!=='pre')appendProse(node,tag==='li'?text.replace(/^(-|\d+\.)\s+/,''):text);
         parent.append(node);
       }
-      if(node)node.dataset.ovBlock=i;
+      if(node){
+        node.dataset.ovBlock=i;
+        // Keep existing quotes stable. A fieldset-only parent has no text
+        // until controls mount, so use the original visible label as its quote.
+        if(parts&&!node.textContent.trim())node.dataset.ovQuote=panel.legacyBlocks[i].raw||'';
+      }
     }
     panel.legacyBlocks.forEach((b,i)=>{if(!b.nested)append(article,i)});
     return article;
@@ -81,21 +100,40 @@ const overview=(()=>{
   // Quote identity keeps a mark attached across insertions. Never move it to
   // different prose just because the new paragraph happens to have the same index.
   function blocks(article){
-    const seen=new Map(),byType=new Map();
-    return [...article.querySelectorAll('p,li,table,blockquote,[data-ov-block]')].map(node=>{
-      const quote=node.localName==='table'?[...node.rows].map(r=>[...r.cells].map(c=>c.textContent).join(' | ')).join('\n'):node.textContent.trim();
+    const seen=new Map(),byType=new Map(),siblings=new Map();
+    const items=[...article.querySelectorAll('p,li,table,blockquote,[data-ov-block]')].map(node=>{
+      const quote=node.localName==='table'?[...node.rows].map(r=>[...r.cells].map(c=>c.textContent).join(' | ')).join('\n'):node.dataset.ovQuote||node.textContent.trim();
       const occurrence=seen.get(quote)??0;
       seen.set(quote,occurrence+1);
       const blockTag=node.localName,key=JSON.stringify([blockTag,quote]);
       const tagIndex=byType.get(key)??0;
       byType.set(key,tagIndex+1);
-      return {node,quote,occurrence,blockTag,tagIndex};
+      if(!siblings.has(blockTag))siblings.set(blockTag,[]);
+      const item={node,quote,occurrence,blockTag,tagIndex};
+      siblings.get(blockTag).push(item);
+      return item;
     });
+    for(const group of siblings.values())group.forEach((item,i)=>{
+      item.tagCount=byType.get(JSON.stringify([item.blockTag,item.quote]));
+      // Interleaved headings and list items can move independently. For
+      // repeats, keep evidence about neighbours of the same kind as well.
+      if(item.tagCount>1)item.neighbours=[group[i-1],group[i+1]].map(b=>b?overviewFingerprint(b.quote):null);
+    });
+    return items;
   }
-  function typedAnchor({blockTag,tagIndex}){
+  function typedAnchor({blockTag,tagIndex,tagCount,neighbours}){
     if(blockTag===undefined)return {};
     valid(typeof blockTag==='string'&&Number.isSafeInteger(tagIndex)&&tagIndex>=0);
-    return {blockTag,tagIndex};
+    const anchor={blockTag,tagIndex};
+    if(tagCount!==undefined){
+      valid(Number.isSafeInteger(tagCount)&&tagCount>tagIndex);
+      anchor.tagCount=tagCount;
+      if(neighbours!==undefined){
+        valid(Array.isArray(neighbours)&&neighbours.length===2&&neighbours.every(s=>s===null||typeof s==='string'));
+        anchor.neighbours=neighbours;
+      }
+    }
+    return anchor;
   }
   function valid(ok){if(!ok)throw new Error('Invalid notes')}
   function legacyEntry(key,kind,note){
@@ -125,11 +163,12 @@ const overview=(()=>{
     verifySource(data);
     valid(Array.isArray(data.notes));
     const ids=new Set();
-    const notes=data.notes.map(({origin,panel,panelId,kind,note,quote,occurrence,blockTag,tagIndex,legacyKey,reattached,id,versionOf,priorAnchors})=>{
+    const notes=data.notes.map(record=>{
+      const {origin,panel,panelId,kind,note,quote,occurrence,blockTag,legacyKey,reattached,id,versionOf,priorAnchors}=record;
       valid(origin==='current'||origin==='original'&&imported);
       valid(typeof note==='string'&&typeof quote==='string'&&Number.isSafeInteger(occurrence)&&occurrence>=0);
       valid(kind==='comment'?note.trim()&&!quote:typeof kind==='string'&&Object.hasOwn(kinds(),kind)&&quote);
-      const entry={origin,...restorePanel(origin,panel,panelId),kind,note,quote,occurrence,...typedAnchor({blockTag,tagIndex})};
+      const entry={origin,...restorePanel(origin,panel,panelId),kind,note,quote,occurrence,...typedAnchor(record)};
       if(legacyKey!==undefined)entry.legacyKey=legacyEntry(legacyKey,kind,note).key;
       if(reattached!==undefined){
         valid(legacyKey&&reattached===true);
@@ -143,9 +182,10 @@ const overview=(()=>{
       }
       if(priorAnchors!==undefined){
         valid(Array.isArray(priorAnchors));
-        entry.priorAnchors=priorAnchors.map(({panel,panelId,quote,occurrence,blockTag,tagIndex})=>{
+        entry.priorAnchors=priorAnchors.map(anchor=>{
+          const {panel,panelId,quote,occurrence}=anchor;
           valid(typeof quote==='string'&&(kind==='comment'?!quote:quote)&&Number.isSafeInteger(occurrence)&&occurrence>=0);
-          return {...restorePanel(origin,panel,panelId),quote,occurrence,...typedAnchor({blockTag,tagIndex})};
+          return {...restorePanel(origin,panel,panelId),quote,occurrence,...typedAnchor(anchor)};
         });
       }
       if(versionOf!==undefined){
@@ -158,16 +198,44 @@ const overview=(()=>{
       }
       return entry;
     });
+    // Older native exports only recorded ordinals. A second occurrence in
+    // the same backup proves that a now-unique quote cannot be trusted.
+    const groups=new Map();
+    for(const n of notes){
+      if(!n.blockTag||n.tagCount!==undefined)continue;
+      const key=JSON.stringify([n.origin,n.panelId??n.panel,n.blockTag,n.quote]);
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(n);
+    }
+    for(const group of groups.values()){
+      const count=group.reduce((max,n)=>Math.max(max,n.tagIndex+1),0);
+      if(count>1)for(const n of group)n.tagCount=count;
+    }
     // Retry the original keys in native backups too. An older importer may
     // have quarantined a valid key before this template was supported.
     const candidates=data.unmatched===undefined?[]:data.unmatched,unmatched=[];
     valid(Array.isArray(candidates)&&(!candidates.length||imported));
+    // If the old file proves more occurrences existed than are still on
+    // this page, quarantine the entire series. Preserve that evidence on
+    // each unresolved record when another one is reattached by hand.
+    const missing=new Map();
+    for(const {key,kind,missingKey} of candidates){
+      if(kind==='comment'||typeof key!=='string')continue;
+      const base=key.split('\t')[0];
+      if(missingKey!==undefined){
+        valid(typeof missingKey==='string'&&missingKey.split('\t')[0]===base);
+        if(!originalBlocks().get(missingKey))missing.set(base,missingKey);
+      }
+      if(!originalBlocks().get(key))missing.set(base,key);
+    }
     for(const {key,kind,note} of candidates){
       const entry=legacyEntry(key,kind,note);
       const panel=panelIds.get(key);
+      const absent=missing.get(key.split('\t')[0]);
+      if(kind!=='comment'&&absent&&absent!==key)entry.missingKey=absent;
       const target=kind==='comment'?
         panel!=null&&{origin:'original',...panelRef('original',panel),quote:'',occurrence:0}:
-        originalBlocks().get(key);
+        !absent&&originalBlocks().get(key);
       if(target)notes.push({...target,kind,note,legacyKey:key});
       else unmatched.push(entry);
     }
@@ -182,7 +250,8 @@ const overview=(()=>{
       const items=blocks(articleFor(p)),keys=p.legacyKeys??[];
       if(p.legacyBlocks){
         const seen=new Map();
-        for(const {node,quote,occurrence,blockTag,tagIndex} of items){
+        for(const item of items){
+          const {node,quote,occurrence}=item;
           const i=node.dataset.ovBlock,block=p.legacyBlocks[i];
           if(!block||block.tag!==node.localName||!quote)continue;
           // JavaScript's slice can end on an unpaired high surrogate. The
@@ -191,7 +260,7 @@ const overview=(()=>{
           if(keys[i]?.split('\t')[0]!==base.replace(/[\ud800-\udbff]$/,''))continue;
           const n=seen.get(base)??0,key=base+(n?'\t'+n:'');
           seen.set(base,n+1);
-          positions.set(key,positions.has(key)?null:{origin,...panelRef(origin,panel),quote,occurrence,blockTag,tagIndex});
+          positions.set(key,positions.has(key)?null:{origin,...panelRef(origin,panel),quote,occurrence,...typedAnchor(item)});
         }
         return;
       }
@@ -332,50 +401,74 @@ const overview=(()=>{
   // A reload can destroy the document before an asynchronous Web Lock is
   // granted. Journal the latest input synchronously, separately for each tab
   // and archive. Its precondition is the last *durable* version, not a queued one.
-  function clearDraft(){
-    try{sessionStorage.removeItem(draftKey)}catch{}
+  function clearDraft(key){
+    try{sessionStorage.removeItem(key)}catch{}
   }
-  function stageDraft(before,after,discard){
-    if(!before&&!after||before&&after&&same(before,after)){clearDraft();return true}
+  function stageDraft(key,before,after,discard){
+    if(!before&&!after||before&&after&&same(before,after)){clearDraft(key);return true}
     try{
-      sessionStorage.setItem(draftKey,JSON.stringify({before:before||null,after:after||null,discard}));
+      sessionStorage.setItem(key,JSON.stringify({before:before||null,after:after||null,discard}));
       return true;
-    }catch{clearDraft();return false}
+    }catch{return false}
   }
   function recoverComment(){
-    let draft;
-    try{
-      draft=JSON.parse(sessionStorage.getItem(draftKey));
-      if(!draft)return;
-      const check=n=>{
-        if(n===null)return null;
-        valid(n.kind==='comment');
-        return parseBackup({...state,notes:[n],unmatched:[]}).notes[0];
-      };
-      draft.before=check(draft.before);
-      draft.after=check(draft.after);
-      valid(draft.before||draft.after?.id);
-      if(draft.before&&draft.after)valid(draft.before.id===draft.after.id);
-    }catch{return}
-    const {before,after,discard}=draft;
+    // Each editor owns one journal. The unsuffixed v1 key is still readable.
+    let keys;
+    try{keys=Object.keys(sessionStorage).filter(k=>k===draftKey||k.startsWith(draftKey+':'))}catch{return}
+    const pending=[],resolved=[];
+    const check=n=>{
+      if(n===null)return null;
+      valid(n.kind==='comment');
+      return parseBackup({...state,notes:[n],unmatched:[]}).notes[0];
+    };
+    for(const key of keys){
+      try{
+        const draft=JSON.parse(sessionStorage.getItem(key));
+        const before=check(draft.before),after=check(draft.after);
+        valid(before||after?.id);
+        if(before&&after)valid(before.id===after.id);
+        if(draft.conflict&&after)detachedDrafts.set(key,after);
+        else pending.push({key,before,after,discard:draft.discard});
+      }catch{ /* A damaged record must not prevent other drafts from loading. */ }
+    }
+    if(!pending.length)return;
     recovering=true;
-    changeNotes(current=>revise(current,before,after),saved=>{
-      // If a peer changed or removed the original, keep the draft separate.
-      if(!saved&&!discard&&after&&!state.notes.some(n=>same(n,after)))detachedDraft=after;
-      if(!warning&&!detachedDraft)clearDraft();
+    changeNotes(current=>{
+      let next=current;
+      for(const draft of pending){
+        const {key,before,after,discard}=draft;
+        const saved=revise(next,before,after);
+        if(saved)next=saved;
+        else if(!discard&&after&&!next.notes.some(n=>same(n,after))){
+          // A later edit might restore the original text. Once a conflict is
+          // known, only the user may resolve it, even on a subsequent reload.
+          detachedDrafts.set(key,after);
+          try{sessionStorage.setItem(key,JSON.stringify({...draft,conflict:true}))}catch{}
+          continue;
+        }
+        resolved.push(key);
+      }
+      return next===current?null:next;
+    },()=>{
+      if(!warning)resolved.forEach(clearDraft);
     }).then(()=>{
       recovering=false;
       if(mode==='overview')draw(false);
     });
   }
-  function unresolvedComment(entry){
-    const done=()=>{detachedDraft=null;clearDraft();draw(false)};
+  window.addEventListener('beforeunload',event=>{if(detachedDrafts.size)waitForSave(event)});
+  function draftWarning(){
+    return T('Unresolved drafts stay in this tab and are not included in the export. Save a copy before closing.',
+      '未处理的草稿只留在当前标签页，不随批注导出。关闭前请另存一份。');
+  }
+  function unresolvedComment(key,entry){
+    const done=()=>{detachedDrafts.delete(key);clearDraft(key);draw(false)};
     return el('section','ovUnmatched',el('strong','',conflictHint()),
       el('p','',T('Unsaved comment','未保存的评论')+' · '+panelLabel(entry)),
       el('p','',entry.note),el('div','ovTools',
         btn('ovPrimary',T('Save a copy','另存一份'),async()=>{
-          await replaceNote(null,{...entry,id:noteId()});
-          done();
+          if(await replaceNote(null,{...entry,id:noteId()})&&!warning)done();
+          else notice(storageHint());
         }),
         btn('readLink',T('Discard draft','放弃草稿'),done)));
   }
@@ -428,7 +521,11 @@ const overview=(()=>{
   }
   function matchesBlock(note,block){
     if(note.quote!==block.quote)return false;
-    if(note.blockTag)return note.blockTag===block.blockTag&&note.tagIndex===block.tagIndex;
+    if(note.blockTag){
+      if(note.blockTag!==block.blockTag||note.tagIndex!==block.tagIndex)return false;
+      if(note.tagCount!==undefined&&note.tagCount!==block.tagCount)return false;
+      return !note.neighbours||note.neighbours.every((s,i)=>s===null||s===block.neighbours?.[i]);
+    }
     if(note.origin==='original'&&note.legacyKey&&!note.reattached&&!note.priorAnchors){
       const old=originalBlocks().get(note.legacyKey);
       if(old?.blockTag)return old.blockTag===block.blockTag&&old.tagIndex===block.tagIndex;
@@ -452,7 +549,7 @@ const overview=(()=>{
     }
     return {groups,detached};
   }
-  const answers=()=>typeof overviewAnswerLines==='function'?overviewAnswerLines():[];
+  const answers=classic=>typeof overviewAnswerLines==='function'?overviewAnswerLines(classic):[];
   function compose(){
     const escape=s=>s.replace(/[\\`*_[\]<>#|!&]/g,'\\$&').replace(/\r?\n/g,'\n> ');
     const out=['# '+T('Review feedback','复练反馈')];
@@ -481,7 +578,7 @@ const overview=(()=>{
     return out.join('\n\n');
   }
   function classicReply(){
-    const out=['# Re: '+sections().overview],comments=[],marks=[];
+    const out=['# Re: '+(imported?.title||sections().overview)],comments=[],marks=[];
     const quote=note=>note.trim()?note.trim().split(/\r?\n/).map(line=>'  > '+line):[];
     for(const {origin,p,panel,entries} of feedback(state.notes).groups){
       const key=p.id||sourceLabel(origin)+' '+String.fromCharCode(65+panel);
@@ -494,11 +591,11 @@ const overview=(()=>{
         }
       }
     }
-    const decisions=answers();
+    const decisions=answers(true);
     if(decisions.length)out.push('',...decisions);
     if(comments.length)out.push('','## '+T('Comments','评论'),...comments);
     if(marks.length)out.push('','## '+T('Annotations','标注'),...marks);
-    if(comments.length||marks.length)out.push('',T('_Lines starting with ">" are reader input._','_以 ">" 开头的行是读者输入的文字。_'));
+    if(comments.length||marks.some(line=>line.startsWith('  > ')))out.push('',T('_Lines starting with ">" are reader input._','_以 ">" 开头的行是读者输入的文字。_'));
     return out.join('\n')+'\n';
   }
   function portableSource(raw){
@@ -546,6 +643,7 @@ const overview=(()=>{
   function annotate(base,existing,panel,anchor){
     const entry=existing||{id:noteId(),origin:source,...panelRef(source,panel),kind:base?'':'comment',note:'',quote:base?.quote??'',occurrence:base?.occurrence??0,...typedAnchor(base??{})};
     const isComment=entry.kind==='comment',note=named(el('textarea'),isComment?comment():T('Note','备注'));
+    const journal=isComment?draftKey+':'+noteId():null;
     note.value=entry.note;note.rows=5;
     const body=el('div','modalBody field');
     let kind=entry.kind,last=existing,durable=existing,queue,desired,staged;
@@ -562,15 +660,15 @@ const overview=(()=>{
     function write(value,discard=false){
       if(!isComment)return replaceNote(existing,value);
       desired=value;
-      staged=stageDraft(durable,desired,discard);
+      staged=stageDraft(journal,durable,desired,discard);
       // Consecutive keystrokes waiting on the same lock share one commit.
       // Advance the baseline inside that lock, before the next input event.
       if(!queue)queue=Promise.resolve().then(()=>changeNotes(current=>revise(current,last,desired),saved=>{
         queue=null;
         if(saved){
           last=desired;
-          if(!warning){durable=desired;clearDraft()}
-        }else if(discard)clearDraft();
+          if(!warning){durable=desired;clearDraft(journal)}
+        }else if(discard)clearDraft(journal);
       }));
       return queue;
     }
@@ -607,8 +705,8 @@ const overview=(()=>{
       apply.disabled=false;
       ask(T('Save a separate copy?','另存一份批注？'),conflictHint()+' '+T('Keep your text as a new entry?','要把你的内容另存为新批注吗？'),
         T('Save a copy','另存一份'),async()=>{
-          await replaceNote(null,{...value,id:noteId()});
-          if(isComment)clearDraft();
+          const saved=await replaceNote(null,{...value,id:noteId()});
+          if(isComment&&saved&&!warning)clearDraft(journal);
           finish();
         });
     });
@@ -748,6 +846,8 @@ const overview=(()=>{
       const review=unknown?T(' '+unknown+' entries have only an old position or lack a unique matching panel ID. Check and attach them manually.',
         ' '+unknown+' 条批注仅有旧序号，或面板 ID 无法唯一匹配。请核对后手动关联。'):'';
       const detachedAnswers=data.asks===undefined?0:unmatchedOverviewAnswers(data.asks);
+      const answerSnapshot=()=>data.asks===undefined?null:JSON.stringify(exportOverviewAnswers());
+      const previewAnswers=answerSnapshot();
       const includesAnswers=data.asks===undefined?'':T(' Includes answers. Existing answers to the same questions will be updated.',
         ' 包含答题记录，已有同题答案将更新。')+(detachedAnswers?
           T(' Unmatched answers kept in backup only: ',' 未匹配的答案仅保留在备份中，共 ')+detachedAnswers:'');
@@ -756,7 +856,8 @@ const overview=(()=>{
         T('Import','导入'),async()=>{
           const saved=await changeNotes(current=>{
             // The decision applies only to the versions the user inspected.
-            if(JSON.stringify([baseline.notes,baseline.unmatched])!==JSON.stringify([current.notes,current.unmatched]))return null;
+            if(previewAnswers!==answerSnapshot()||
+              JSON.stringify([baseline.notes,baseline.unmatched])!==JSON.stringify([current.notes,current.unmatched]))return null;
             const notes=merged.map(n=>choice==='incoming'&&conflicts.has(n.id)?conflicts.get(n.id):n);
             if(choice==='both')for(const n of conflicts.values())notes.push({...n,id:noteId(),versionOf:family(n)});
             if(choice==='incoming')for(const [prior,n] of alternates){
@@ -765,14 +866,15 @@ const overview=(()=>{
               if(conflicts.has(prior.id)&&!notes.some(e=>sameVersion(e,n)))notes.push(n);
             }
             return {...incoming,notes:[...notes,...extra],unmatched:[...retained,...unmatched]};
+          },accepted=>{
+            if(accepted&&data.asks!==undefined)importOverviewAnswers(data.asks);
           });
           if(!saved){
             draw(false);
-            notice(T('Notes changed in another tab. Nothing was imported. Preview the file again.',
-              '其他标签页已更新批注，本次未导入。请重新预览文件。'));
+            notice(T('Notes or answers changed in another tab. Nothing was imported. Preview the file again.',
+              '其他标签页已更新批注或答案，本次未导入。请重新预览文件。'));
             return;
           }
-          if(data.asks!==undefined)importOverviewAnswers(data.asks);
           if(old){source='original';index=extra.find(located)?.panel??0}
           savePreferences();draw();
         });
@@ -793,10 +895,12 @@ const overview=(()=>{
     panels(origin).forEach((p,panel)=>{
       if(origin==='original'&&panelIds.get(p.id)!==panel)return;
       const targets=kind==='comment'?[{quote:'',occurrence:0}]:blocks(articleFor(p)).filter(b=>b.quote);
-      targets.forEach(({quote,occurrence,blockTag,tagIndex},i)=>{
+      targets.forEach((target,i)=>{
+        const {quote,occurrence}=target;
         labels.push([String(choices.length),(p.id?p.id+' · ':'')+p.title+(quote?' · '+(i+1)+' · '+quote:'')]);
         const base=legacy?{origin,kind,note,legacyKey:key,reattached:true}:entry;
-        const next={...base,...panelRef(origin,panel),quote,occurrence,...typedAnchor({blockTag,tagIndex})};
+        const next={...base,...panelRef(origin,panel),quote,occurrence,...typedAnchor(target)};
+        if(!target.neighbours)delete next.neighbours;
         if(!legacy){
           const anchor={panel:entry.panel,quote:entry.quote,occurrence:entry.occurrence,...typedAnchor(entry)};
           if(entry.panelId!==undefined)anchor.panelId=entry.panelId;
@@ -919,6 +1023,7 @@ const overview=(()=>{
     const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true;
     file.onchange=()=>{importFile(file.files[0],status);file.value=''};
     const exportNotes=()=>{
+      if(detachedDrafts.size)notice(draftWarning());
       const data=latest();
       const asks=typeof exportOverviewAnswers==='function'?exportOverviewAnswers():undefined;
       saveText('interview-atlas-notes.json',JSON.stringify({...data,asks},null,2),'application/json');
@@ -948,7 +1053,8 @@ const overview=(()=>{
     const actions=el('div','ovTools ovBar',layout,marking,reply,more,extras);
     root.append(el('div','ovHead',el('h1','',sections().overview),tools),
       el('small','',snapshotLabel(source==='original')),tabs,actions,hint,status);
-    if(detachedDraft)root.append(unresolvedComment(detachedDraft));
+    if(detachedDrafts.size)root.append(el('p','ovWarning',draftWarning()));
+    for(const [key,draft] of detachedDrafts)root.append(unresolvedComment(key,draft));
     if(previous)root.append(el('div','ovTools',el('small','',T('An older copy is stored for this path. Check the source before importing.',
       '此路径有旧版批注，导入前请核对来源。')),btn('readLink',T('Review saved notes','核对旧版批注'),()=>importFile(previous,status))));
     if(state.unmatched.length)root.append(unmatchedNotes());

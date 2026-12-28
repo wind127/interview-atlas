@@ -243,9 +243,10 @@ async function main() {
     await p.getByRole("button",{name:/汇总批注/}).click();
     const response=p.locator("#reader textarea");
     assert((await response.inputValue()).includes("Pick a gate $x$"));
+    assert((await response.inputValue()).includes("已确认"));
     await p.locator("#reader select").selectOption("alternate");
     assert((await response.inputValue()).includes("**A**"));
-    assert((await response.inputValue()).includes("已确认"));
+    assert((await response.inputValue()).includes("确认了建议"));
     await p.keyboard.press("Escape");
     const done=p.waitForEvent("download");
     await p.getByRole("button",{name:/导出批注/}).click();

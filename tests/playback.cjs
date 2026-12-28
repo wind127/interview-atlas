@@ -445,6 +445,14 @@ async function checkDuplicateClips(page) {
   await verify("Second", 10);
   const second = await clip.getAttribute("href");
   assert(!/Second|First/.test(second));
+  const copy=fixture("edited-copy",{...record,cards:[record.cards[1]],reviewCues:[[10,0],[10,1]]});
+  // An old bookmark can outlive both its ordinal and the card itself.
+  await page.goto(copy+"#id=7&t=10&card=0");
+  await verify("First",10);
+  await page.goto(copy+"#id=7&t=10&card=1");
+  await verify("Second",10);
+  await page.goto(copy+new URL(second).hash.replace("card=1","card=0"));
+  await verify("Second",10);
   await page.goto(second);
   await page.reload();
   await verify("Second", 10);
@@ -456,6 +464,27 @@ async function checkDuplicateClips(page) {
   await page.goto(wrongTime.href);
   await page.waitForFunction(() => document.querySelector("#transport audio")?.currentTime === 19);
   assert.equal(await current.count(), 0);
+  await page.goto(url + "#id=7&t=10&card=0");
+  await verify("First", 10);
+  const overlap=fixture("overlap", {...record,segments:[...record.segments,
+    {start:12,end:13,text:"Short overlap"}]});
+  await page.goto(overlap + "#id=7&t=10&card=0");
+  await verify("First", 10);
+  for (const [time,text] of [[11.9,"First"],[12.25,"Short overlap"],[13.3,"First"]]) {
+    await page.locator("#transport audio").evaluate((a,t)=>a.currentTime=t,time);
+    await page.waitForFunction(q=>document.querySelector("#lines [aria-current] span")?.textContent===q,text);
+    await verify(text,time);
+  }
+  assert.match(await clip.getAttribute("href"),/&line=0\./);
+  for(const [i,lines] of [["Why retry now?","Q: Why?"],["为什么重试？","问：为什么？"]].entries()){
+    const pairs=fixture("prefix"+i,{...record,
+      cards:lines.map(q=>({t:10,topic:"Prefix",q:q.replace(/^Q: |^问：/,"")})),
+      segments:lines.map(text=>({start:10,end:18,text}))});
+    for(const [j,line] of lines.entries()){
+      await page.goto(pairs+"#id=7&t=10&card="+j);
+      await verify(line,10);
+    }
+  }
   await page.goto(url + "#id=7&t=10&card=0");
   await verify("First", 10);
   await page.getByRole("slider").press("ArrowRight");

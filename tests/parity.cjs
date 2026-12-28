@@ -154,11 +154,14 @@ async function testEdits(context) {
   await page.fill("#field-t", "43");
   await page.getByRole("button", {name:"Apply changes"}).click();
   const md = await download(page, ".bankDownloads button");
-  const target = "./index.html#id=" + first.id + "&t=43&card=0";
+  // The file being linked still has this card at 36 s. Do not advertise a
+  // card ordinal at 43 s until the edited HTML is itself opened.
+  const target = "./index.html#id=" + first.id + "&t=43";
   assert(md.includes("](" + target + ")"));
+  assert(!md.includes(target + "&card="));
   const copy = await context.newPage();
   const edited = new URL(target, demo).href;
-  for (const link of [edited, edited.replace("&card=0",""), edited.replace("card=0","card=99")]) {
+  for (const link of [edited, edited + "&card=0", edited + "&card=99"]) {
     await copy.goto(link);
     await copy.waitForSelector("#lines [aria-current] time");
     assert.equal(await copy.innerText("#lines [aria-current] time"), "00:43");
@@ -251,7 +254,8 @@ async function testFractional(context) {
       await page.getByRole("button", {name:"保存到当前页", exact:true}).click();
       const changed = await download(page, ".bankDownloads button", "projects.md");
       checkText(changed);
-      assert.match(changed, /&t=3\.75&card=1/);
+      assert(changed.includes("#id=" + session.id + "&t=3.75)"));
+      assert(!changed.includes("&t=3.75&card="));
       await page.getByRole("button", {name:"导出", exact:true}).first().click();
       const json = await download(page, "#export .downloadOption button.outline", "interview-atlas-edits.json");
       assert.equal(JSON.parse(json).reviews[0].cards[1].a, answer);
@@ -260,6 +264,69 @@ async function testFractional(context) {
       build("reused","rebuilt");
     }
   }
+}
+
+async function testStableOrigins(context) {
+  const dest = name => path.join(root, name);
+  const run = (...args) => execFileSync(python, ["-m", "interview_atlas", "build", dest("source"), ...args]);
+  fs.mkdirSync(dest("source"));
+  // Distinct lines, shared second and UTF-16 surrogate pairs in a transcript.
+  const names = ["Earlier", "Left 🍌", "Right 🥝", "Later"];
+  const times = [1, 5, 5, 11];
+  const clock = n => "00:00:" + String(n).padStart(2, "0") + ",000";
+  fs.writeFileSync(dest("source/pair.srt"), names.map((q,i) =>
+    [i+1, clock(times[i]) + " --> " + clock(times[i]+1), q].join("\n")).join("\n\n"));
+  fs.writeFileSync(dest("source/pair.review.json"), JSON.stringify({
+    cards: names.map((q,i) => ({q,t:times[i],category:"projects",topic:"Fruit",a:"Reply " + i}))
+  }));
+  run("-o", dest("pair"));
+  const page = await context.newPage(), player = await context.newPage();
+  const index = pageURL("pair/index.html");
+  await page.goto(index+"#bankP?view=multiple");
+  const row = i => page.locator(".questionList details").nth(i);
+  const links = await page.locator(".questionList .jump").evaluateAll(nodes => nodes.map(n => n.hash));
+  assert.equal(links.length,4);
+  assert.match(links[1], /&card=1&line=1\.[0-9a-z]+$/);
+  assert.match(links[2], /&card=2&line=2\.[0-9a-z]+$/);
+  assert(!links.some(url=>/Left|Right/.test(url)));
+  const bank = fs.readFileSync(dest("pair/05-question-bank/projects.md"),"utf8");
+  assert(bank.includes(links[1]) && bank.includes(links[2]));
+  async function verify(url, q) {
+    await player.goto(url);
+    await player.waitForFunction(want=>document.querySelector("#lines [aria-current] span")?.textContent===want,q);
+  }
+  await row(0).locator(".editTools .square").click();
+  await page.fill("#field-t","9");
+  await page.click("#editor .action");
+  await row(0).locator(".editTools .square").click();
+  await page.fill("#field-q","Renamed only");
+  await page.click("#editor .action");
+  const changed=await download(page,".bankDownloads button");
+  assert(changed.includes("Renamed only") && changed.includes(links[1]));
+  assert(changed.includes("&t=9)") && !changed.includes("&t=9&card="));
+  await page.click("#saveState button");
+  fs.writeFileSync(dest("pair/saved.html"),await download(page,"#export .action"));
+  fs.writeFileSync(dest("fix.json"),await download(page,"#export .downloadOption button.outline"));
+  run("--edits",dest("fix.json"),"-o",dest("round2"));
+  run("--reuse",dest("round2"),"-o",dest("round3"));
+  for (const name of ["pair/index.html","pair/saved.html","round2/index.html","round3/index.html"]) {
+    for(const i of [1,2]) await verify(pageURL(name)+links[i],names[i]);
+  }
+  const untimed = dest("plain");
+  fs.mkdirSync(untimed);
+  fs.writeFileSync(path.join(untimed,"repeat.txt"),"Q: Repeat?\nA: One.\nQ: Repeat?\nA: Two.");
+  execFileSync(python,["-m","interview_atlas","build",untimed,"-o",dest("plainOut")]);
+  const blank=await context.newPage();
+  await blank.goto(pageURL("plainOut/index.html")+"#bank?view=lines");
+  await blank.locator("#content .segment").nth(2).click();
+  await blank.locator("#drawerTitle .readLink").click();
+  assert((await blank.innerText("#editor")).includes("Line 3"));
+  await blank.fill("#field-q","A new name");
+  await blank.fill("#field-topic","Checks");
+  await blank.fill("#field-a","Last");
+  await blank.click("#editor .action");
+  await blank.locator("article .jump").last().click();
+  assert.match(await blank.innerText("#lines [aria-current] time"),/Line 3/);
 }
 
 async function testStatic(context) {
@@ -290,7 +357,7 @@ async function run() {
   const browser = await chromium.launch({headless:true, executablePath:process.env.ATLAS_BROWSER || undefined,
     args:["--mute-audio", "--disable-sync", "--disable-background-networking"]});
   try {
-    for (const task of [testLibrary, testEdits, testFractional, testStatic]) {
+    for (const task of [testLibrary, testEdits, testFractional, testStableOrigins, testStatic]) {
       const ctx = await browser.newContext({offline:true, javaScriptEnabled:task !== testStatic,
         viewport:{width:1440,height:900}, acceptDownloads:true});
       ctx.setDefaultTimeout(8000);

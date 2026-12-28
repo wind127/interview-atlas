@@ -88,7 +88,8 @@ def static_board(sessions, insights, history):
         parts = []
         widgets = {}
         for widget in panel.get("widgets", []):
-            widgets.setdefault(widget["before"], []).append(_widget(widget))
+            if not widget.get("inline"):
+                widgets.setdefault(widget["before"], []).append(_widget(widget))
 
         def block(index):
             item = panel["legacyBlocks"][index]
@@ -109,7 +110,7 @@ def static_board(sessions, insights, history):
             text = item["text"]
             if tag == "li":
                 text = re.sub(r"^(-|\d+\.)\s+", "", text)
-            body, listing = [], None
+            body, listing, group = [], None, None
             for part in item.get("parts", [text]):
                 if part == "":
                     continue
@@ -117,29 +118,34 @@ def static_board(sessions, insights, history):
                 kind = None
                 if child and child["tag"] == "li":
                     kind = "ol" if child["ordered"] else "ul"
-                if kind != listing:
+                list_id = child.get("listId") if child else None
+                if kind != listing or list_id != group:
                     if listing:
                         body.append(f"</{listing}>")
                     if kind:
                         body.append(f"<{kind}>")
-                    listing = kind
-                body.append(block(part) if child else inline(part, True))
+                    listing, group = kind, list_id
+                if isinstance(part, dict):
+                    widget = panel["widgets"][part["widget"]]
+                    body.append(_graphic(widget["data"]) if widget["kind"] == "diagram" else _widget(widget))
+                else:
+                    body.append(block(part) if child else inline(part, True))
             if listing:
                 body.append(f"</{listing}>")
             return f"<{tag}>{''.join(body)}</{tag}>"
 
-        listing = None
+        listing, group = None, None
         for i, item in enumerate(panel["legacyBlocks"]):
             if item.get("nested"):
                 continue
             kind = ("ol" if item.get("ordered") else "ul") if item["tag"] == "li" else None
-            if listing and (kind != listing or i in widgets):
+            if listing and (kind != listing or i in widgets or group != item.get("listId")):
                 parts.append(f"</{listing}>")
                 listing = None
             parts.extend(widgets.pop(i, []))
             if kind and not listing:
                 parts.append(f"<{kind}>")
-                listing = kind
+                listing, group = kind, item.get("listId")
             parts.append(block(i))
         if listing:
             parts.append(f"</{listing}>")

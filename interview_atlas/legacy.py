@@ -9,11 +9,13 @@ import os
 import re
 import shutil
 import stat
+import sys
 from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, unquote
 
 from .incremental import Store, _distinct, apply_edit, digest, file_hash
+from .ingest import _STAMP, _seconds, read_transcript
 from .sources import resolve_video
 from .legacy_pages import BoardParser, References
 
@@ -22,7 +24,8 @@ SNAPSHOT = "legacy-original"
 INDEX = "01-sources/legacy-files.json"
 BLOCK = re.compile(
     r"""<script\b[^>]*\bid=["']knowledge["'][^>]*>(.*?)</script\s*>""", re.I | re.S)
-LINK = re.compile(r"\[([^\[\]\n]+)\]\(")
+_BRACKET = re.compile(r"\\[^\r\n]|[\[\]\r\n]")
+_ESCAPE = re.compile(r"\\([!-/:-@[-`{-~])")
 
 
 def _fail(text):
@@ -88,6 +91,83 @@ def verify(root: Path, source: Path | None = None):
     return len(manifest)
 
 
+def _transcript_matches(path, segments):
+    """Compare the available cue text and times, allowing for legacy precision."""
+    def near(a, b):
+        return math.isclose(a, b, rel_tol=0, abs_tol=0.0005)
+
+    def clock_matches(clock, seconds):
+        # The old TXT writer truncates both endpoints to whole seconds.
+        value = _seconds(clock)
+        return near(value, seconds) if "." in clock or "," in clock else value == int(seconds)
+
+    if path.suffix.lower() == ".txt":
+        lines = [line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines()
+                 if line.strip()]
+        if len(lines) != len(segments):
+            return False
+        for line, cue in zip(lines, segments):
+            stamp = _STAMP.fullmatch(line)
+            if stamp:
+                if not (clock_matches(stamp[1], cue["start"]) and clock_matches(stamp[2], cue["end"])):
+                    return False
+                line = stamp[3]
+            if line.split() != cue["text"].split():
+                return False
+        return True
+    rows = read_transcript(path)
+    return len(rows) == len(segments) and all(
+        near(a["start"], b["start"]) and near(a["end"], b["end"])
+        and a["text"].split() == b["text"].split() for a, b in zip(rows, segments))
+
+
+def _transcript_checks(root, sessions):
+    # Differences can be intentional. Never overwrite an attachment or discard
+    # a manual edit merely because the independent transcripts disagree.
+    checks = {}
+    for session in sessions:
+        if session.get("legacyId") is None:
+            continue
+        result = checks[session["id"]] = {}
+        for kind, field in (("txt", "plain"), ("srt", "transcript")):
+            try:
+                path = _file(root, session[field], "." + kind)
+                matched = _transcript_matches(path, session["segments"])
+                result[kind] = "matched" if matched else "different"
+            except (OSError, ValueError, OverflowError):
+                result[kind] = "unreadable"
+    return checks
+
+
+def _report_checks(indexes, checks):
+    print("Legacy question indexes at migration: " +
+          ("matched." if indexes == "matched" else "not recorded."))
+    if not checks:
+        print("Warning: reader transcript checks unavailable.", file=sys.stderr)
+        return
+    for kind in ("txt", "srt"):
+        values = [result[kind] for result in checks.values()]
+        print(f"Reader vs {kind.upper()}: {values.count('matched')} matched, "
+              f"{values.count('different')} different, {values.count('unreadable')} unreadable.")
+    if any(status != "matched" for result in checks.values() for status in result.values()):
+        print("Warning: review the transcript attachments. The reader uses library.js cues. "
+              "Original file verification is separate.", file=sys.stderr)
+
+
+def check_reader(root):
+    """Recheck the current reader's attachments independently of the backup."""
+    try:
+        page = _file(root, "index.html", ".html").read_text(encoding="utf-8")
+        marker = '<script type="application/json" id="atlas">'
+        raw = page.split(marker, 1)[1].split("</script>", 1)[0]
+        data = json.loads(raw, object_pairs_hook=_distinct)
+        checks = _transcript_checks(root, data["sessions"])
+        indexes = data["legacy"].get("indexes")
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):
+        indexes, checks = None, {}
+    _report_checks(indexes, checks)
+
+
 def _snapshot(source: Path, out: Path):
     backup = out / SNAPSHOT
     backup.mkdir(mode=0o700)
@@ -144,10 +224,25 @@ _LINK_TITLE = re.compile(
 
 
 def _destinations(text):
-    """Read inline Markdown links with balanced parentheses and punctuation escapes."""
+    """Scan one-line inline links. Balance nested labels before parsing the path."""
     pos = 0
-    while match := LINK.search(text, pos):
+    openings = []
+    while match := _BRACKET.search(text, pos):
         pos = match.end()
+        if match[0] == "[":
+            openings.append(match.start())
+            continue
+        if match[0] in "\r\n":
+            openings.clear()
+        if match[0] != "]" or not openings:
+            continue
+        start = openings.pop()
+        if not text.startswith("(", pos):
+            continue
+        # A link may have nested brackets, but cannot contain another link.
+        openings.clear()
+        label = _ESCAPE.sub(r"\1", text[start + 1:match.start()])
+        pos += 1
         depth, target = 1, []
         # An angle-delimited path may contain unmatched parentheses. A
         # Markdown link title is metadata and is never part of its path.
@@ -155,7 +250,7 @@ def _destinations(text):
         while pos < len(text) and text[pos] not in "\r\n":
             char = text[pos]
             pos += 1
-            if char == "\\" and pos < len(text) and text[pos] in r"\()":
+            if char == "\\" and pos < len(text) and text[pos] in r"\()[]<>":
                 char = text[pos]
                 pos += 1
             elif angle:
@@ -181,7 +276,7 @@ def _destinations(text):
         value = "".join(target)
         if value.startswith("<") and value.endswith(">"):
             value = value[1:-1]
-        yield match.start(), pos, match[1], None if depth else html.unescape(value)
+        yield start, pos, label, None if depth or not label.strip() else html.unescape(value)
 
 
 def _links(text, ids, stats, relative=''):
@@ -191,7 +286,9 @@ def _links(text, ids, stats, relative=''):
                 .replace("]", "&#93;").replace("!", "&#33;"))
 
     def replace(label, target):
-        label = inert(label)
+        # A single normalized representation works both in the reader and
+        # in downloaded Markdown, including labels inside table cells.
+        label = inert(html.unescape(label)).replace("|", "&#124;").replace("\\", "&#92;")
         fragment = target.partition("#")[2]
         values = parse_qs(fragment)
         if "id" not in values:
@@ -463,14 +560,17 @@ def migrate(source, entry, out, edits, previous, counts):
                     catalog.append(dict(name=path.name, ref=url.split("=")[-1]))
         stats.update(sessions=len(items), cards=len(data["rows"]),
                      segments=sum(len(s["segments"]) for s in sessions),
-                     reports=len(reports), groups=len(data["groups"]))
+                     reports=len(reports), groups=len(data["groups"]),
+                     indexes="matched", transcriptChecks=_transcript_checks(out, sessions))
         stats["files"] = _snapshot(source, out)
         stats["pages"] = [name for name in ("我的面试档案.html", "面试检索与回听.html", "面试复练概览.html")
                           if (out / SNAPSHOT / name).is_file()]
         (out / "01-sources" / "migration.json").write_text(
             json.dumps(stats, indent=2), encoding="utf-8")
-        print(f"Verified {stats['files']} original files, {stats['segments']} transcript cues, "
-              f"{stats['timestamps']} replay links. Unavailable videos: {stats['unavailableVideos']}.")
+        print(f"Verified {stats['files']} original files against the backup inventory.")
+        _report_checks(stats["indexes"], stats["transcriptChecks"])
+        print(f"Imported {stats['segments']} transcript cues, {stats['timestamps']} replay links. "
+              f"Inert links: {stats['inert']}. Unavailable videos: {stats['unavailableVideos']}.")
         return sessions, {**stats, "reports": reports, "featured": _feature(page, ids),
                           **_directory_metadata(source, data), "checklist": checklist,
                           "groupsByCode": data["groups"], "overview": board,

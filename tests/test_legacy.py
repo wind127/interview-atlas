@@ -209,6 +209,78 @@ class Migration(unittest.TestCase):
         save(self.dest / "legacy-original" / "subs" / "one.txt", "Altered backup")
         self.invoke("verify", self.dest, fails=True)
 
+    def test_link_labels_are_balanced_escaped_and_counted_in_all_documents(self):
+        save(self.source / "more" / "x[1].txt", "synthetic")
+        body = (r"[a\]b](../player.html#id=42&t=2) "
+                r'[c[part [2]]](<../more/x[1].txt> "title") '
+                r"[d\[tag\]\|cell](../more/x\[1\].txt) "
+                r"[no[match]](../missing.md) [unclosed](path(1)" "\n"
+                r"\[literal](../player.html#id=42&t=7) [](/unknown)")
+        for name in ("review42", "report0"):
+            save(self.source / "notes" / (name + ".md"), body)
+        save(self.source / "复练清单.md", r"[practice [day 1]](player.html#id=42&t=2)")
+        save(self.source / "面试复练概览.html",
+             '<section class="am-panel" id="panel-A"><p>'
+             '<a href="player.html#id=42&amp;t=2">part [A] &amp; [B]</a></p></section>')
+        self.invoke("migrate", self.source, "-o", self.dest)
+        data = payload(self.dest)
+        session, = data["sessions"]
+        info = data["legacy"]
+        self.assertEqual(session["reviewText"], info["reports"][0]["text"])
+        doc = session["reviewText"]
+        self.assertIn(f"[a&#93;b](../index.html#id={session['id']}&t=2)", doc)
+        self.assertIn("[c&#91;part &#91;2&#93;&#93;](../index.html#ref=", doc)
+        self.assertIn("[d&#91;tag&#93;&#124;cell](../index.html#ref=", doc)
+        self.assertIn("[practice &#91;day 1&#93;](index.html#id=", info["checklist"])
+        self.assertIn("[part &#91;A&#93; &amp; &#91;B&#93;](../index.html#id=",
+                      info["overview"]["panels"][0]["text"])
+        self.assertEqual(doc.count("#ref="), 2)
+        self.assertEqual(info["inert"], 6)
+        self.assertEqual(info["timestamps"], 5)  # one review and four reports
+        self.assertIn("&#91;unclosed&#93;(path(1)", doc)
+        self.assertNotIn(f"#id={session['id']}&t=7", doc)
+
+    def test_attachment_checks_allow_legacy_clocks_and_recheck_reader_files(self):
+        save(self.source / "subs/one.txt", "\ufeff[00:00:02 - 00:00:04] How do I reserve a plot?\n"
+             "[00:00:05 - 00:00:11] I check the remaining plots.\n")
+        save(self.source / "subs/one.srt", "1\n00:00:02,000 --> 00:00:04,000\nHow do I reserve a plot?\n\n"
+             "2\n00:00:05,000 --> 00:00:11,125\nI check the\nremaining plots.\n")
+        result = self.invoke("migrate", self.source, "-o", self.dest)
+        self.assertIn("Legacy question indexes at migration: matched", result)
+        self.assertIn("Reader vs TXT: 1 matched", result)
+        self.assertIn("Reader vs SRT: 1 matched", result)
+        data = payload(self.dest)
+        session, = data["sessions"]
+        checks = {session["id"]: dict(txt="matched", srt="matched")}
+        self.assertEqual(data["legacy"]["transcriptChecks"], checks)
+        summary = json.loads((self.dest / "01-sources/migration.json").read_text())
+        self.assertEqual(summary["transcriptChecks"], checks)
+        self.assertEqual(summary["indexes"], "matched")
+        # The backup still matches the source even when a reader copy has changed.
+        save(self.dest / session["plain"], "How do I reserve a plot?\nA revised answer.\n")
+        sub = self.dest / session["transcript"]
+        save(sub, sub.read_text().replace("11,125", "11,126"))
+        result = self.invoke("verify", self.dest, "--source", self.source)
+        self.assertIn("original files against the backup inventory and source", result)
+        self.assertIn("Reader vs TXT: 0 matched, 1 different", result)
+        self.assertIn("Reader vs SRT: 0 matched, 1 different", result)
+        self.assertIn("Warning:", result)
+        self.assertNotIn("A revised answer", result)
+
+    def test_unreadable_or_changed_attachments_are_nonfatal_and_not_rewritten(self):
+        save(self.source / "subs/one.txt", "[00:01 - 00:04] How do I reserve a plot?\n"
+             "[00:05 - 00:11] I check the remaining plots.\n")
+        save(self.source / "subs/one.srt", "manually edited without timing")
+        result = self.invoke("migrate", self.source, "-o", self.dest)
+        self.assertIn("Warning:", result)
+        data = payload(self.dest)
+        session, = data["sessions"]
+        self.assertEqual(data["legacy"]["transcriptChecks"][session["id"]],
+                         dict(txt="different", srt="unreadable"))
+        self.assertEqual((self.dest / session["transcript"]).read_text(), "manually edited without timing")
+        self.assertEqual(len(session["segments"]), 2)
+        self.assertIn("1 unreadable", self.invoke("verify", self.dest))
+
     def test_migrated_edits_survive_and_new_inputs_are_incremental(self):
         new = self.base / "more"
         save(new / "new.txt", "Q: What changed?\nA: We added a queue.")

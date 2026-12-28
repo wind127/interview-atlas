@@ -7,6 +7,8 @@ from datetime import date
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
 
+from .anchors import valid_source
+
 
 CATEGORIES = ("fundamentals", "projects", "coding", "scenarios", "behavioral")
 
@@ -61,13 +63,15 @@ def validate_review(review: dict, segments: list[dict], *, media_duration: float
         duration = max((segment["end"] for segment in segments), default=0)
     fields = {"t", "q", "a", "category", "topic"}
     for n, card in enumerate(review["cards"], 1):
-        if not isinstance(card, dict) or card.keys() - (fields | {"note", "mastery"}) or fields - card.keys():
-            raise ValueError(f"Card {n} needs t, q, a, category and topic. Optional fields are note and mastery.")
+        if not isinstance(card, dict) or card.keys() - (fields | {"note", "mastery", "sourceRef"}) or fields - card.keys():
+            raise ValueError(f"Card {n} needs t, q, a, category and topic. Optional fields are note, mastery and sourceRef.")
         if card.get("mastery", "unknown") not in ("unknown", "practice", "confident"):
             raise ValueError(f"Card {n} needs mastery unknown, practice or confident.")
         t = card["t"]
         if type(t) not in (int, float) or not 0 <= t <= duration or not math.isfinite(t):
             raise ValueError(f"Card {n} needs a timestamp in seconds within the transcript")
+        if "sourceRef" in card and not valid_source(card["sourceRef"], t, segments):
+            raise ValueError(f"Card {n} has a sourceRef that does not match this transcript and time.")
         for key in ("q", "a", "topic"):
             card[key] = _text(card[key], f"card {n} {key}", multiline=key in {"q", "a"})
         card["note"] = _text(card.get("note", ""), f"card {n} note", optional=True, multiline=True)

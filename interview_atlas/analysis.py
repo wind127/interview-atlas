@@ -12,6 +12,7 @@ import html
 import re
 
 from .coaching import SLOTS, drill
+from .anchors import source_suffix
 
 
 def replay_seconds(value):
@@ -220,7 +221,8 @@ class _Answer:
         link = self.link(zh)
         if not re.fullmatch("[0-9a-f]{12}", self.sid):
             return _md(link["label"])
-        return f"[{_md(link['label'])}](../index.html#id={self.sid}&t={replay_seconds(link['t'])}&card={self.index})"
+        return (f"[{_md(link['label'])}](../index.html#id={self.sid}&t={replay_seconds(link['t'])}"
+                f"&card={self.index}{source_suffix(self.card)})")
 
 
 # Phrases denote what was (or wasn't) visible in the answer, never a skills score.

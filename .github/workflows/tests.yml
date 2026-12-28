@@ -23,6 +23,19 @@ jobs:
       - run: interview-atlas demo --output atlas-package
         working-directory: ${{ runner.temp }}
   browser:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: reader
+            suites: browser reader search playback scope navigation
+          - group: archive
+            suites: compat parity migration
+          - group: board
+            suites: overview board_states
+          - group: notes
+            suites: notes
+    name: browser (${{ matrix.group }})
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -35,12 +48,6 @@ jobs:
       - run: |
           export ATLAS_BROWSER="$(command -v google-chrome)"
           test -x "$ATLAS_BROWSER"
-          node tests/browser.cjs
-          node tests/reader.cjs
-          node tests/overview.cjs
-          node tests/compat.cjs
-          node tests/search.cjs
-          node tests/playback.cjs
-          node tests/parity.cjs
-          node tests/scope.cjs
-          node tests/notes.cjs
+          for suite in ${{ matrix.suites }}; do
+            node "tests/$suite.cjs"
+          done

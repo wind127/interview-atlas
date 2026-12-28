@@ -1,18 +1,35 @@
 // Interactive controls use the imported data model only. Never insert archived HTML.
+// Keep surrounding prose out of portable keys. These are matching hints only.
+function overviewFingerprint(text){
+  let a=0x811c9dc5,b=0;
+  for(let i=0;i<text.length;i++){
+    a=Math.imul(a^text.charCodeAt(i),16777619);
+    b=Math.imul(b,31)+text.charCodeAt(i)|0;
+  }
+  return [text.length,a,b].join('.');
+}
 const boardWidgets=(()=>{
   const panels=legacy.overview?.panels||[],questions=[];
   const archive=sessions.map(s=>[s.id,s.raw.revision]).sort(([a],[b])=>a.localeCompare(b));
   const storageKey='interview-atlas:answers:v1:'+location.pathname+':'+JSON.stringify(archive);
-  const saved=new Map();
+  const saved=new Map(),copies=new Map();
   for(const panel of panels){
     const occurrences=new Map();
+    const duplicate=panels.some(other=>other!==panel&&other.id===panel.id);
+    // Retain the v1 key for unique boards. Distinguish reused IDs by their
+    // content, then by occurrence among genuinely identical copies only.
+    const identity=duplicate&&overviewFingerprint(JSON.stringify([panel.id,panel.title,panel.text,panel.widgets]));
+    const copy=copies.get(identity)||0;
+    if(duplicate)copies.set(identity,copy+1);
     for(const widget of panel.widgets||[]){
       if(widget.kind!=='question')continue;
       const q=widget.data;
       const id=JSON.stringify([panel.id,q.title,q.options.map(o=>[o.value,o.multiple]).sort()]);
       const n=occurrences.get(id)||0;
       occurrences.set(id,n+1);
-      questions.push({panel,q,key:JSON.stringify([id,n])});
+      const oldKey=JSON.stringify([id,n]);
+      const key=duplicate?JSON.stringify([id,n,identity,copy]):oldKey;
+      questions.push({panel,q,key,oldKey});
     }
   }
   function accept(q,state){
@@ -25,9 +42,12 @@ const boardWidgets=(()=>{
     if(!data||typeof data!=='object'||Array.isArray(data))return null;
     const entries=new Map();
     for(const [name,state] of Object.entries(data)){
-      const matches=questions.filter(item=>item.key===name||item.q.title===name);
+      const exact=questions.find(item=>item.key===name);
+      const matches=exact?[exact]:questions.filter(item=>item.q.title===name);
       if(!Array.isArray(state?.picked)||!state.picked.every(x=>typeof x==='string')||
           typeof state.touched!=='boolean')return null;
+      // Never let a malformed native value fall back to its live key.
+      if(exact&&!accept(exact.q,state))return null;
       // A renamed question must not invalidate unrelated notes. Keep the
       // original key until a board with the matching choices is available.
       const key=matches.length===1&&accept(matches[0].q,state)?matches[0].key:name;
@@ -42,13 +62,20 @@ const boardWidgets=(()=>{
   function refresh(){
     if(!legacy.overview)return;
     try{
-      for(const {key,q} of questions){
+      const exact=new Set();
+      for(const {key,q,oldKey} of questions){
+        if(oldKey!==key&&!dirty.has(oldKey)){
+          const old=JSON.parse(localStorage.getItem(prefix+oldKey)||'null');
+          if(accept(q,old)){saved.set(oldKey,old);exact.add(oldKey)}
+        }
         if(dirty.has(key))continue;
         const state=JSON.parse(localStorage.getItem(prefix+key)||'null');
-        if(accept(q,state))saved.set(key,state);
+        if(accept(q,state)){saved.set(key,state);exact.add(key)}
       }
+      // Another tab can update even an unbound answer while an import
+      // preview is open. Only pending writes and valid per-question slots win.
       for(const [key,value] of decode(JSON.parse(localStorage.getItem(storageKey)||'{}'))||[]){
-        if(!saved.has(key))saved.set(key,value);
+        if(!dirty.has(key)&&!exact.has(key))saved.set(key,value);
       }
     }catch{}
   }
@@ -110,19 +137,20 @@ const boardWidgets=(()=>{
     set.append(status);
     return set;
   }
-  function lines(){
+  function lines(classic=false){
     refresh();
     if(!questions.length)return [];
     const safe=text=>text.replace(/([\\*_[\]<>#!|&`])/g,'\\$1').replace(/\s+/g,' ');
-    const out=['## '+T('Decisions','选择题')];
+    const out=['## '+T('Decisions',classic?'决定':'选择题')];
     questions.forEach((item,i)=>{
       const {panel,q}=item,{picked,touched}=selected(item);
       const suggested=q.options.filter(o=>o.suggested).map(o=>o.value);
       const same=suggested.length===picked.length&&suggested.every(v=>picked.includes(v));
-      const why=same?(touched?T('Confirmed','已确认'):T('Unchanged','未改动')):
-        T('Suggested ','原建议 ')+(suggested.map(safe).join(', ')||'—');
+      const why=same?(touched?T('Confirmed',classic?'确认了建议':'已确认'):
+        T('Unchanged',classic?'未作答，保留建议':'未改动')):
+        (classic?T('Was: ','原为: '):T('Suggested ','原建议 '))+(suggested.map(safe).join(', ')||'—');
       out.push((i+1)+'. ['+safe(panel.id)+'] '+safe(q.title),
-        '   → **'+(picked.map(safe).join(', ')||'—')+'** _('+why+')_');
+        '   → **'+(picked.map(safe).join(classic?'**, **':', ')||'—')+'** _('+why+')_');
     });
     return out;
   }
@@ -182,20 +210,24 @@ const boardWidgets=(()=>{
       });
       pre.before(button);
     }
-    for(const {kind,before,data} of panel.widgets||[]){
+    for(const [index,{kind,before,data,inline}] of (panel.widgets||[]).entries()){
+      const slot=inline&&article.querySelector('[data-ov-widget="'+index+'"]');
       let n;
       if(kind==='question'){
         n=choices(questions.find(v=>v.q===data),print,changed);
+        if(slot){slot.replaceWith(n);continue}
       }else if(kind==='diagram'){
-        n=el('figure','ovGraph',drawing(data));
+        n=slot||el('figure','ovGraph',drawing(data));
+        if(slot)slot.classList.add('ovGraph');
         if(!print)n.append(btn('outline',T('Expand diagram','放大图表'),()=>expand(data,panel.title)));
+        if(slot)continue;
       }else continue;
       let anchor=article.querySelector('[data-ov-block="'+before+'"]');
       while(anchor&&anchor.parentNode!==article)anchor=anchor.parentNode;
       article.insertBefore(n,anchor);
     }
   }
-  return {setup,lines,restore,unmatched,validate:data=>!!decode(data),
+  return {setup,lines,restore,unmatched,drawing,validate:data=>!!decode(data),
     backup:()=>{refresh();return saved.size?Object.fromEntries(saved):undefined}};
 })();
 const {setup:setupOverviewExtras,lines:overviewAnswerLines,validate:validateOverviewAnswers,

@@ -321,7 +321,7 @@ def main(argv=None):
     migration.add_argument("--add", type=Path, dest="input", help="All additions, including previous ones.")
     migration.add_argument("--allow-omissions", action="store_true",
                            help="Allow a migration to exclude sessions present in --reuse.")
-    check = sub.add_parser("verify", help="Check every archived legacy file against its inventory.")
+    check = sub.add_parser("verify", help="Verify the legacy backup and report reader transcript differences.")
     check.add_argument("archive", type=Path)
     check.add_argument("--source", type=Path, help="Also compare with the original legacy directory.")
     for p in (job, demo, migration):
@@ -332,8 +332,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "verify":
-            count = legacy.verify(_local(args.archive), _local(args.source) if args.source else None)
-            print(f"Verified {count} original files.")
+            archive = _local(args.archive)
+            count = legacy.verify(archive, _local(args.source) if args.source else None)
+            against = "inventory and source" if args.source else "inventory"
+            print(f"Verified {count} original files against the backup {against}.")
+            legacy.check_reader(archive)
         else:
             build(args)
     except (ValueError, OSError, RuntimeError) as error:

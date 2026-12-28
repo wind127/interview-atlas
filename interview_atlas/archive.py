@@ -13,6 +13,7 @@ from statistics import median
 from urllib.parse import quote
 
 from .review import CATEGORIES
+from .anchors import bind_sources, source_suffix
 from .static_board import static_board
 from .analysis import analyze, enrich, replay_seconds, session_review
 
@@ -56,7 +57,7 @@ def _link(s, t, card=None):
     suffix = ""
     if card is not None:
         index = next(i for i, row in enumerate(s["cards"]) if row is card)
-        suffix = f"&card={index}"
+        suffix = f"&card={index}" + source_suffix(card)
     seconds = replay_seconds(t)
     label = _time(t) + seconds.lstrip("0123456789") if t or s["segments"][0]["end"] else "Transcript"
     return f"[{label}](../index.html#id={s['id']}&t={seconds}{suffix})"
@@ -106,7 +107,7 @@ def _transcript(folder: Path, s: dict):
         _write(txt, "\n".join(f"[{_time(r['start'], True)} – {_time(r['end'], True)}] {r['text']}"
                               for r in rows))
     review = {k: s[k] for k in ("name", "date", "summary", "cards") if s[k]}
-    review["cards"] = [{k: c[k] for k in ("t", "topic", "q", "a", "category", "note", "mastery") if k in c}
+    review["cards"] = [{k: c[k] for k in ("t", "topic", "q", "a", "category", "note", "mastery", "sourceRef") if k in c}
                        for c in s["cards"]]
     # An empty automatic draft must not suppress future label parsing or model runs.
     kind = "review" if s["cards"] or s["method"] in {"sidecar", "edited", "legacy"} else "draft"
@@ -378,6 +379,7 @@ def export(root: Path, sessions: list[dict], history=None):
         (root / directory).mkdir(exist_ok=True)
     manifest, groups, banks = [], defaultdict(list), defaultdict(list)
     for s in sessions:
+        bind_sources(s)
         enrich(s)
         uid = s["id"]
         name = _transcript(root / "03-transcripts", s)

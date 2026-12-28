@@ -26,6 +26,9 @@
 !/tests/parity.cjs
 !/tests/scope.cjs
 !/tests/notes.cjs
+!/tests/navigation.cjs
+!/tests/board_states.cjs
+!/tests/migration.cjs
 !/examples/sample.srt
 !/examples/sample.review.json
 !/.github/workflows/tests.yml

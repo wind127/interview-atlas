@@ -182,6 +182,7 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 .segment span {user-select:text;cursor:text}
 .segment time {font-size:13px;color:var(--teal);font-weight:600;line-height:1.9}
 .segment[aria-current=true] {background:#e5f2e5;box-shadow:inset 3px 0 0 var(--teal)}
+.segment[data-reading] {background:#fff3d6;box-shadow:inset 3px 0 0 #a56408}
 .segment:hover {background:#f0f5ee}
 .lineHit {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:start;border-bottom:1px solid #e9eee9}
 .lineHit .segment {border-bottom:0}
@@ -806,6 +807,8 @@ const sessions=payload.sessions.map(s=>{
   session.plain=mediaPath(s.plain,true);
   session.cards=s.cards.map(c=>({session,raw:c,q:text(c.q),a:text(c.a),note:text(c.note),t:secs(c.t),
     topic:text(c.topic).trim()||text(c.q),cat:Object.hasOwn(categories,c.category)?c.category:'fundamentals'}));
+  // Markdown opens the file on disk. Its card order may differ from this tab.
+  session.published=session.cards.map(c=>({card:c,t:c.t}));
   return session;
 });
 let all,topics;
@@ -818,8 +821,8 @@ const drafts=new Map();
 const cardExpansion=new Map();
 let lang=payload.legacy?'zh':'en',mode='home',topic='',cat='',narrow='',rating='',selected=sessions[0],quiz=null;
 let terms=[],pattern=null,pair=[],answers=[],related=[],matches=[],groups=[],reveal=false,debounce;
-let scope='',tag='',resultView='',hitPage=0,hitCount=0,lastQuery='',bankReturn=null,practiceTopic='';
-let quickOrigin=null,searchArea='auto',showEmptyMultiple=false;
+let scope='',tag='',resultView='',hitPage=0,hitCount=0,lastQuery='',practiceReturn=null;
+let quickOrigin=null,searchArea='auto',showEmptyMultiple=false,globalSession='';
 const pageSize=40,batchSize=100;
 // Keep an explicit browsing choice separate from defaults that follow the scope.
 let browsing='';
@@ -855,7 +858,7 @@ let directoryOpen=false;
 function resetScope(){
   directoryOpen=false;
   quickOrigin=null;searchArea='auto';showEmptyMultiple=false;
-  scope=tag=resultView=lastQuery=practiceTopic=browsing='';hitPage=0;bankReturn=null;
+  scope=tag=resultView=lastQuery=browsing='';hitPage=0;practiceReturn=null;
 }
 const T=(en,cn)=>lang==='en'?en:cn;
 const trCategory=k=>T(...categories[k]);
@@ -881,17 +884,31 @@ const wide=()=>!['sessions','topics','bank','practice'].includes(mode);
 const fmt=x=>[Math.floor(x/60),Math.floor(x%60)].map(v=>String(v).padStart(2,'0')).join(':');
 const lineLabel=i=>T('Line '+(i+1),'第 '+(i+1)+' 行');
 const linePosition=(s,l)=>hasTime(l)?runTime(l.t):lineLabel(l.index);
+function decimalTime(seconds){
+  return String(seconds).replace(/^(\d)(?:\.(\d+))?e-(\d+)$/,(_,first,rest='',exp)=>
+    '0.'+'0'.repeat(Number(exp)-1)+first+rest);
+}
+function referencedLine(s,ref,t){
+  if(typeof ref!=='string'||!/^\d{1,10}\.[a-z0-9]{1,7}$/.test(ref))return -1;
+  const index=Number(ref.split('.')[0]),line=s.lines[index];
+  return line&&lineRef(line)===ref&&
+    (hasTime(line)?line.t<=t&&(line.end<=line.t||t<line.end):t===0)?index:-1;
+}
 function cardLine(c){
   if(c.line!==undefined)return c.line;
-  const s=c.session, normalize=str=>str.toLowerCase().replace(/[\s.?,!。？！，:：]/gu,'');
-  const q=normalize(c.q), matches=[];
+  if(c.raw.sourceRef)return c.line=referencedLine(c.session,c.raw.sourceRef,c.t);
+  const s=c.session, normalize=str=>str.trim().replace(/^(?:q|question|问|问题|interviewer|面试官)\s*[:：]\s*/iu,'')
+    .toLowerCase().replace(/[\s.?,!。？！，:：]/gu,'');
+  const q=normalize(c.q), exact=[], partial=[];
   if(q)for(const [i,l] of s.lines.entries()){
     if(Math.floor(l.t)!==Math.floor(c.t))continue;
-    if(normalize(l.body).includes(q))matches.push(i);
+    const body=normalize(l.body);
+    if(body.includes(q))(body===q?exact:partial).push(i);
   }
-  const previous=s.cards.slice(0,s.cards.indexOf(c)).filter(p=>p.t===c.t&&p.q===c.q).length;
-  const direct=matches.filter(i=>s.lines[i].t===c.t);
-  c.line=direct[previous]??direct[0]??matches[previous]??matches[0]??-1;
+  const previous=s.cards.slice(0,s.cards.indexOf(c)).filter(p=>p.t===c.t&&normalize(p.q)===q).length;
+  const matches=exact.concat(partial);
+  const ordered=matches.filter(i=>s.lines[i].t===c.t).concat(matches.filter(i=>s.lines[i].t!==c.t));
+  c.line=ordered[previous]??-1;
   return c.line;
 }
 function timedCard(c){
@@ -933,7 +950,7 @@ document.addEventListener('keydown',event=>{
   if(event.key==='Escape'&&!$('drawer').open)panel(false);
 });
 function chooseMode(next){
-  if(next==='bank'&&mode==='practice'&&bankReturn){backToBank();return}
+  if(mode==='practice'&&next===practiceReturn?.mode){endPractice();return}
   if(next===mode&&phone.matches&&!wide()){panel(!$('shell').classList.contains('explore'));return}
   resetScope();
   if(wide()||!['sessions','topics','bank','practice'].includes(next))search.value='';
@@ -955,18 +972,14 @@ function goTopic(key){
   topic=key;mode='topics';rating=cat=narrow=search.value='';pair=[];panel(false);render();
 }
 function startPractice(c){
-  const saved=mode==='bank'?{scope,tag,cat,narrow,rating,resultView,browsing,quickOrigin,searchArea,query:search.value,c,scroll:choices.scrollTop,top:paper.scrollTop}:null;
-  resetScope();bankReturn=saved;
-  if(mode==='topics')practiceTopic=c.topic;
+  const saved=mode==='bank'||mode==='topics'?{...visitState(),quiz:c}:null;
+  resetScope();practiceReturn=saved;
   mode='practice';narrow=c.topic;quiz=c;rating=cat=search.value='';reveal=false;panel(false);render();
 }
-function backToBank(){
-  const saved=bankReturn;
+function endPractice(){
+  const saved=practiceReturn;
   if(!saved){const c=quiz;resetScope();mode='bank';quiz=c;rating=cat=narrow=search.value='';render();return}
-  ({scope,tag,cat,narrow,rating,resultView,browsing,quickOrigin,searchArea,query:search.value,c:quiz}=saved);
-  bankReturn=null;mode='bank';panel(false);render();
-  if(!searchAll())scopePlayback(scope);
-  choices.scrollTop=saved.scroll;paper.scrollTop=saved.top;
+  restoreView(saved);
 }
 function reset(){
   resultView=lineView()?'lines':resultView==='multiple'?'multiple':'';
@@ -1065,6 +1078,9 @@ function filters(){
   terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   pattern=terms.length?new RegExp(terms.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).sort((a,b)=>b.length-a.length).join('|'),'giu'):null;
   const global=searchAll();
+  // Clearing a temporary all-session search returns to the original interview.
+  if(!global&&mode==='bank'&&scope&&globalSession===scope)scopePlayback(scope);
+  globalSession=global?scope:'';
   answers=all.filter(c=>(global||inTopicScope(c)&&(!tag||text(c.raw.tag)===tag)&&(!narrow||narrow===c.topic)&&(!rating||rating===selfRating(c)))&&
     (!terms.length||has([c.q,c.a,c.topic,c.note,c.raw.tag,c.raw.group,c.session.name,c.session.date,c.cat,categoryAliases[c.cat],...categories[c.cat]].join(' '))));
   const map=new Map(),seen=new Set();
@@ -1095,6 +1111,10 @@ function matchingTag(c){
   const value=text(c.raw.tag);
   return pattern&&value.search(pattern)!==-1?value:'';
 }
+function matchingGroup(c){
+  const group=text(c.raw.group);
+  return pattern&&group!==c.topic&&group.search(pattern)!==-1?T('Original group · ','原分组 · ')+group:'';
+}
 function matchingAlias(c){
   if(!pattern)return '';
   const names=new Set([...categories[c.cat],categoryAliases[c.cat]]);
@@ -1103,7 +1123,7 @@ function matchingAlias(c){
   return hits.length?T('Category alias · ','分类别名 · ')+hits.join(' / '):'';
 }
 function aliasLabel(c){
-  const label=matchingAlias(c);
+  const label=[matchingAlias(c),matchingGroup(c)].filter(Boolean).join(' · ');
   return label?marked('span','categoryAlias',label):null;
 }
 function row(label,sub,active,action,n){
@@ -1136,7 +1156,7 @@ function directory(position=hitPage*lineSize()){
     });
   }
   if(mode==='practice'||(mode==='bank'&&!lineView()))for(const c of answers){
-    const label=[matchingTag(c),c.session.name,matchingAlias(c)].filter(Boolean).join(' · ');
+    const label=[matchingTag(c),c.session.name,matchingAlias(c),matchingGroup(c)].filter(Boolean).join(' · ');
     row(c.q,label,c===quiz,()=>{
       quiz=c;reveal=false;panel(false);
       if(mode==='bank'&&resultView==='multiple')cardExpansion.set(c,true);
@@ -1221,6 +1241,7 @@ function updateSession(s,c){
   s.raw.cards=s.cards.map(item=>{delete item.line;return item.raw});
   pending=true;lastDownload='';
   closeEditor();refreshIndex();
+  if(player?.s===s)player.refreshTimeline();
   selected=s;rating=cat=narrow=search.value='';
   scope=tag='';quickOrigin=null;searchArea='auto';resultView=multiple?'multiple':'';
   if(c&&multiple)cardExpansion.set(c,true);
@@ -1263,6 +1284,8 @@ function openEditor(s,kind,c=null,initial=null){
     const maximum=s.raw.legacyId!=null?s.duration:s.lines.reduce((v,l)=>Math.max(v,l.end),0);
     const t=field('t',T('Time in seconds','起点秒数'),c?.t??initial?.t??0,'input',1,false);
     t.type='number';t.min='0';t.max=String(maximum);t.step='any';t.readOnly=maximum===0;
+    if(initial)t.parentElement.append(el('small','',lineLabel(initial.index)+
+      (hasTime(initial)?' · '+decimalTime(initial.t)+T(' seconds',' 秒'):'')));
     t.parentElement.append(el('small','',maximum?T('Range 0–','有效范围 0–')+maximum:T('Untimed transcript','无时间戳，固定为 0')));
     field('category',T('Category','分类'),c?.cat??(cat||'projects'),'select',1,false);
     const topicField=field('topic',T('Topic','主题'),c?.topic??narrow,'input');
@@ -1318,8 +1341,12 @@ function openEditor(s,kind,c=null,initial=null){
     saveCues(s);
     let current=c;
     if(!current){current={session:s,raw:{}};s.cards.push(current)}
+    if(current.t!==row.t)delete current.raw.sourceRef;
+    if(initial?.t===row.t&&lineRef(initial))current.raw.sourceRef=lineRef(initial);
     Object.assign(current.raw,row);
     Object.assign(current,{t:row.t,q:row.q,a:row.a,topic:row.topic,cat:row.category,note:row.note});
+    delete current.line;
+    preserveSource(current);
     updateSession(s,current);
   };
   editor.replaceChildren(heading('editor',title,s.name,dismissEditor),form);
@@ -1335,6 +1362,7 @@ function editedReviews(){
   return sessions.filter(s=>s.raw.edited===true).map(s=>({
     id:s.id,revision:s.raw.revision,summary:s.summary,cards:s.cards.map(c=>{
       const card=plainCard(c);
+      if(c.raw.sourceRef)card.sourceRef=c.raw.sourceRef;
       if(typeof c.raw.legacyKey==='string')card.legacyKey=c.raw.legacyKey;
       return card;
     })
@@ -1411,7 +1439,7 @@ function routeLink(cls,label,hash,action,image){
 }
 function jump(c){
   const s=c.session,play=!!s.media&&timedCard(c),label=cardPosition(c);
-  const hash='id='+s.id+'&t='+c.t+'&card='+s.cards.indexOf(c);
+  const hash=replayHash(s,c.t,cardLine(c),c);
   return named(routeLink('jump',label,hash,()=>openRecord(s,c.t,play,cardLine(c)),play?'mic':'transcript'),
     T(play?'Play from ':'Read transcript at ',play?'回听原声 ':'查看转写 ')+label+' · '+s.name);
 }
@@ -1513,8 +1541,8 @@ function previews(s,hits){
 function practice(){
   const i=answers.indexOf(quiz),c=quiz;
   const detail=el('div','heroMeta',icon('practice'),T('Question '+(i+1)+' of '+answers.length,'第 '+(i+1)+' 题，共 '+answers.length+' 题'));
-  intro(c.topic,detail,practiceTopic?btn('outline',T('View topic','回到同题对比'),()=>goTopic(practiceTopic),'topics'):
-    btn('outline',T('Back to question bank','回到题库'),backToBank,'bank'));
+  intro(c.topic,detail,practiceReturn?.mode==='topics'?btn('outline',T('View topic','回到同题对比'),endPractice,'topics'):
+    btn('outline',T('Back to question bank','回到题库'),endPractice,'bank'));
   const box=el('section','quiz',el('div','tagLine',el('span','topicTag',trCategory(c.cat)),c.session.name),aliasLabel(c),
     marked('h3','question',c.q));
   const pad=named(el('textarea'),T('Practice answer','练习回答'));
@@ -1546,14 +1574,31 @@ function appendOverviewCredits(root){
 }
 /*__BOARD_EXTRAS__*/
 /*__BOARD_JS__*/
+function preserveSource(c){
+  const line=c.session.lines[cardLine(c)];
+  if(line?.t===c.t&&lineRef(line))c.raw.sourceRef=lineRef(line);
+}
 function saveCues(s){
-  s.raw.reviewCues??=s.cards.map(c=>[c.t,cardLine(c)]);
+  // Pin each source before the first mutation, while identical questions are
+  // still in their original order. Snapshots retain deleted cards' sources.
+  if(!s.raw.reviewCues){
+    s.raw.reviewCues=s.cards.map(c=>[c.t,cardLine(c)]);
+    for(const c of s.cards)preserveSource(c);
+  }
+  for(const item of s.published)item.line??=cardLine(item.card);
+}
+function replayHash(s,t,line,card){
+  const ref=lineRef(s.lines[line]);
+  const found=s.published.findIndex(p=>p.t===t&&(card?p.card===card:(p.line??cardLine(p.card))===line));
+  const index=found>=0?'&card='+found:'';
+  return 'id='+s.id+'&t='+decimalTime(t)+index+(ref?'&line='+ref:'');
 }
 function citation(link){
   const s=byId.get(link.id);
   if(!s)return null;
   if(link.t==null&&link.card==null)return {s};
   const t=secs(link.t),i=link.card==null?-1:Number(link.card);
+  if(link.line)return {s,t,line:referencedLine(s,link.line,t)};
   const card=Number.isSafeInteger(i)&&i>=0?s.cards[i]:null;
   const cue=s.raw.reviewCues?.[i]??(!s.raw.reviewCues&&card?[card.t,cardLine(card)]:null);
   if(cue&&(cue[0]===t||Number.isInteger(t)&&Math.floor(cue[0])===t)){
@@ -1567,7 +1612,7 @@ function citeButton(link,label,cls='citation'){
   const {s,t,line}=ref;
   if(t==null)return routeLink(cls,label,'id='+s.id,()=>{reader.close();goSession(s)},'sessions');
   const play=!!s.media&&(t>0||(line>=0?hasTime(s.lines[line]):s.timeline.length>0));
-  const hash='id='+s.id+'&t='+t+(link.card!=null&&Number.isSafeInteger(+link.card)?'&card='+Number(link.card):'');
+  const hash=link.card==null&&!link.line?'id='+s.id+'&t='+decimalTime(t):replayHash(s,t,line);
   const button=routeLink(cls,label,hash,()=>openRecord(s,t,play,line),play?'mic':'transcript');
   return play?named(button,label+' · '+T('Play from ','回听原声 ')+runTime(t)+' · '+s.name):button;
 }
@@ -1595,7 +1640,7 @@ function appendProse(parent,source){
     emphasis(source.slice(index,m.index));
     const label=decoded(m[1]),dest=decoded(m[2]);
     // Only known Atlas references become actions. Never use a Markdown URL as href.
-    if(/^(?:(?:\.\.\/|\.\/)?index\.html)?#id=[a-f0-9]{12}(?:&t=\d+(?:\.\d+)?)?(?:&card=\d+)?$/.test(dest)){
+    if(/^(?:(?:\.\.\/|\.\/)?index\.html)?#id=[a-f0-9]{12}(?:&t=\d+(?:\.\d+)?)?(?:&card=\d+)?(?:&line=\d+\.[a-z0-9]+)?$/.test(dest)){
       parent.append(citeButton(Object.fromEntries(new URLSearchParams(dest.slice(dest.indexOf('#')+1))),label));
     }else if(/^([.][.]?\/)?index[.]html#ref=[a-f0-9]{16}$/.test(dest)){
       parent.append(refControl(dest.split('=')[1],label));
@@ -1662,7 +1707,11 @@ function readDocument(doc,historical,session=null){
     historical?'original-'+(i+1):'analysis-'+(Object.hasOwn(reportTitles,doc.key)?doc.key:i+1);
   const top=heading('reader',title,snapshotLabel(historical),()=>reader.close());
   const dl=btn('outline',T('Download Markdown','下载 Markdown'),()=>{
-    const md=content.replace(/\]\(\.\.\/index\.html#/g,()=>']('+readerPath()+'#');
+    const md=content.replace(/\]\(\.\.\/index\.html#(id=[a-f0-9]{12}&t=[\d.]+&card=\d+(?:&line=\d+\.[a-z0-9]+)?)\)/g,
+      (_,fragment)=>{
+        const ref=citation(Object.fromEntries(new URLSearchParams(fragment)));
+        return ']('+readerPath()+'#'+(ref?replayHash(ref.s,ref.t,ref.line):fragment)+')';
+      }).replace(/\]\(\.\.\/index\.html#/g,()=>']('+readerPath()+'#');
     saveText(name+'.md',md,'text/markdown');
   },'download');
   const hint=el('small','help',T('Save beside this HTML file to follow the links.','请将下载的文件放在本网页文件旁，便于打开文中链接。'));
@@ -1704,11 +1753,10 @@ function categoryDownload(){
     const rank=topic=>order.includes(topic)?order.indexOf(topic):order.length;
     const ordered=[...chapters].sort(([a],[b])=>rank(a)-rank(b));
     function listen(c){
-      const seconds=String(c.t).replace(/^(\d)(?:\.(\d+))?e-(\d+)$/,(_,first,rest='',exp)=>
-        '0.'+'0'.repeat(Number(exp)-1)+first+rest);
+      const seconds=decimalTime(c.t);
       const s=c.session,label=escape(s.name)+' · '+cardPosition(c)+seconds.replace(/^\d+/,'');
       if(!/^[a-f0-9]{12}$/.test(s.id))return label;
-      return link(label,'id='+s.id+'&t='+seconds+'&card='+s.cards.indexOf(c));
+      return link(label,replayHash(s,c.t,cardLine(c),c));
     }
     if(chapters.size)out.push('## '+subject(),[
       T('| Topic | Cards | First example |','| 方向 | 问答 | 首条回听 |'),'|---|---:|---|',
@@ -2210,6 +2258,21 @@ function manage(){
     T('These files update when you rebuild. Open local video shortcuts in 01-sources/recordings/.',
       '重建时更新。已关联录屏的本机快捷方式位于 01-sources/recordings/。'),files));
   if(old)grid.append(section(T('Original files','历史原件'),T('Imported files are preserved in legacy-original/.','已导入的历史文件保存在 legacy-original/。'),el('strong','',count(secs(legacy.files),'file','份原件'))));
+  if(old&&legacy.transcriptChecks){
+    const details=el('div','actions');
+    for(const s of sessions){
+      const checks=legacy.transcriptChecks[s.id];
+      if(!checks)continue;
+      const flagged=['txt','srt'].filter(k=>checks[k]!=='matched');
+      if(flagged.length)details.append(btn('readLink','#'+(sessions.indexOf(s)+1)+' · '+s.name+' · '+flagged.join(' / ').toUpperCase(),()=>goSession(s),'sessions'));
+    }
+    const n=details.childElementCount;
+    grid.append(section(T('Transcript checks at import','迁移时的逐字稿核对'),n?
+      T(n+' sessions need review. Compare the indicated files with the indexed text. Both versions are preserved.',
+        n+' 场待核对。请对照标出的附件与网页转写，两份内容均已保留。'):
+      T('All checked TXT and SRT files agreed with the indexed cues at import.',
+        '已核对的 TXT 和 SRT 与迁移时的网页转写一致。'),details));
+  }
   if(old&&legacy.catalog?.length){
     const list=el('div','actions');
     for(const entry of legacy.catalog)list.append(refControl(entry.ref,entry.name));
@@ -2258,17 +2321,30 @@ let paintedVisit;
 function rememberScroll(){
   // On popstate the browser already points to the destination, but the DOM
   // still belongs to the previous visit. Keep its two scroll offsets in memory.
-  const previous=queries.get(paintedVisit);
-  if(previous){previous.top=paper.scrollTop;previous.scroll=choices.scrollTop}
+  const previous=visits.get(paintedVisit);
+  if(!previous)return;
+  previous.top=paper.scrollTop;previous.scroll=choices.scrollTop;
+  const table=page.querySelector('.reviewDirectory');
+  if(table)previous.directoryOpen=table.open;
+  if(previous.mode==='practice')previous.reveal=!!page.querySelector('.quiz .answer');
 }
-function render(top=true,hitPosition){
+function render(top=true,hitPosition,saved=null){
   rememberScroll();
-  clearTimeout(debounce);filters();chrome();if(!wide())directory(hitPosition);draw(top);recordLocation();
+  clearTimeout(debounce);filters();
+  if(saved){
+    showEmptyMultiple=saved.showEmptyMultiple;
+    hitPage=Math.max(0,Math.min(saved.hitPage,Math.ceil(hitCount/lineSize())-1));
+    if(mode==='sessions'&&selected&&!directoryOpen)scopePlayback(selected.id);
+    else if(scope&&!searchAll())scopePlayback(scope);
+  }
+  chrome();if(!wide())directory(hitPosition);draw(top);recordLocation();
   paintedVisit=history.state?.visit;
-  if(restoring&&mode==='bank'&&paintedVisit){
-    const saved=queries.get(paintedVisit);
-    if(saved){paper.scrollTop=saved.top||0;choices.scrollTop=saved.scroll||0}
-    else queries.set(paintedVisit,{query:search.value,area:searchArea,origin:quickOrigin});
+  if(restoring&&paintedVisit&&!wide()&&!visits.has(paintedVisit))visits.set(paintedVisit,visitState());
+  if(saved){
+    const message=visitWarning(saved);
+    if(message){
+      const notice=el('p','summary',message);notice.setAttribute('role','status');page.prepend(notice);
+    }else{paper.scrollTop=saved.top;choices.scrollTop=saved.scroll}
   }
 }
 function lineRow(s,seg,fn){
@@ -2322,6 +2398,12 @@ function keepOption(){
     keepPlaying=value;
     for(const box of document.querySelectorAll('#clipTools input,#listenBar input'))box.checked=value;
   });
+}
+function refreshPreviewStatus(){
+  if(!player?.previewStatus)return;
+  const {audio,s}=player;
+  const state=audio.ended?T('Finished · ','已结束 · '):audio.paused?T('Paused · ','已暂停 · '):T('Listening to ','正在听 ');
+  player.previewStatus.textContent=state+s.name;
 }
 function showListenBar(){
   if(!player||player.quiet||drawer.open||player.audio.ended){listenBar.hidden=true;return}
@@ -2435,8 +2517,10 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
   drawer.lang=lang;
   const h=el('h2','',s.name);h.id='record';
   const close=named(btn('square','',()=>drawer.close(),'close'),T('Close','关闭'));
-  const add=btn('readLink',T('Add card from this line','用当前行新增卡片'),()=>{
-    const line=s.lines[active]??s.lines[0];
+  const addLabel=el('span');
+  const add=btn('readLink',addLabel,()=>{
+    const line=s.lines[readingSelection>=0?readingSelection:active];
+    if(!line)return;
     drawer.close();reader.close();goSession(s);openEditor(s,'card',null,line);
   },'add');
   const note=el('small','',transcriptNote());note.id='transcriptNote';
@@ -2448,22 +2532,31 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
   else lines.removeAttribute('aria-describedby');
   const frag=document.createDocumentFragment();
   const rows=s.lines.map((x,i)=>{
-    const row=lineRow(s,x,()=>hasTime(x)?seek(x.t,true,i):highlight(0,true,i));frag.append(row);return row;
+    const row=lineRow(s,x,()=>{
+      if(hasTime(x))seek(x.t,true,i);
+      else if(!audio.paused){stopFollowing();selectReading(i);revealLine(i,true)}
+      else{selectReading(-1);highlight(0,true,i)}
+    });
+    frag.append(row);return row;
   });
   if(!rows.length)frag.append(el('p','empty',T('No transcript for this session.','本场暂无转写。')));
   lines.append(frag);
   let active=-1,waiting=reuse?player.waiting:null,follow=true,timeline=null,position=t;
+  // A short overlapping cue may temporarily hide a selected simultaneous line.
+  // Keep explicit choices until the playhead leaves their interval.
+  const chosenCues=reuse?player.chosenCues:new Map();
   const clip=resource('',T('Current clip','当前片段'));
   clip.title=T('Open in a new tab to bookmark, or copy the link','新标签页打开后可收藏，也可复制链接');
   function showTimeline(duration,pos){
+    timeline?.box.remove();timeline=null;
     if(!Number.isFinite(duration)||!duration||(!s.timeline.length&&!s.cards.some(timedCard)))return;
-    timeline?.box.remove();timeline=buildTimeline(s,duration,seek);
+    timeline=buildTimeline(s,duration,seek);
     transport.prepend(timeline.box);timeline.update(pos);
   }
   const resume=playOption(T('Follow audio','跟随播放'),true,value=>value?resumeFollowing():stopFollowing());
   resume.id='resume';resume.hidden=!s.timeline.length;
   function resumeFollowing(){
-    readingTarget=-1;follow=true;resume.querySelector('input').checked=true;
+    selectReading(-1);readingTarget=-1;follow=true;resume.querySelector('input').checked=true;
     highlight(waiting??audio.currentTime,true);
   }
   // Reading in a gap should show the next cue (or the last cue past the end).
@@ -2479,13 +2572,33 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
       if(cue.end<=cue.t&&j<lo-1)continue;
       if(!covers(cue))continue;
       // Keep a selected duplicate, and allow an earlier cue to outlast a short overlap.
-      const selected=s.lines[preferred];
-      const current=selected?.t===cue.t&&covers(selected)?preferred:cue.index;
+      const selected=s.lines[preferred]?.t===cue.t?s.lines[preferred]:chosenCues.get(cue.t);
+      const current=selected&&covers(selected)?selected.index:cue.index;
       return {current,anchor:current};
     }
     return {current:-1,anchor:(cues[lo]??cues.at(-1))?.index??-1};
   }
-  let readingTarget=-1;
+  // Scrolling to a nearby row in a gap is not a selection. An explicit
+  // context request, however, stays independent of the moving playhead.
+  let readingTarget=-1,readingSelection=-1;
+  function selectReading(index){
+    rows[readingSelection]?.removeAttribute('data-reading');
+    readingSelection=index;
+    rows[index]?.setAttribute('data-reading','');
+    const line=s.lines[index];
+    addLabel.textContent=line?T('Add card from line '+(index+1),'用第 '+(index+1)+' 行新增卡片')+
+      (hasTime(line)?' · '+runTime(line.t):''):T('Add card from this line','用当前行新增卡片');
+    updateSource();
+  }
+  function updateSource(){
+    const line=s.lines[readingSelection>=0?readingSelection:active];
+    add.disabled=!line;
+    const params=new URLSearchParams({id:s.id,t:decimalTime(readingSelection>=0?line.t:position)});
+    const ref=lineRef(line);
+    if(ref)params.set('line',ref);
+    clip.href=fragmentUrl(params);
+  }
+  selectReading(-1);
   reflowReading=()=>{
     if(follow||readingTarget>=0)revealLine(readingTarget<0?locate(position,active).anchor:readingTarget,true);
   };
@@ -2503,23 +2616,25 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
     // Metadata, when available, is more accurate than a transcript estimate.
     if((!media||player?.audio!==audio)&&s.duration>0)pos=Math.min(pos,s.duration);
     position=pos;
+    const chosen=s.lines[index];
+    if(chosen?.duplicate)chosenCues.set(chosen.t,chosen);
+    for(const [start,line] of chosenCues){
+      if(pos<start||pos>=line.end&&line.end>start)chosenCues.delete(start);
+    }
     const {current,anchor}=locate(pos,index>=0?index:hasTime(s.lines[active])?active:-1);
-    const params=new URLSearchParams({id:s.id,t:String(Math.round(pos*1000)/1000)});
-    const ref=lineRef(s.lines[current]);
-    if(ref)params.set('line',ref);
-    clip.href=fragmentUrl(params);
     timeline?.update(pos);
     if(!listenBar.hidden&&player?.audio===audio)listenBar.querySelector('time').textContent=runTime(pos);
     const changed=current!==active;
-    add.disabled=current<0;
     if(changed){
       rows[active]?.removeAttribute('aria-current');active=current;
       rows[active]?.setAttribute('aria-current','true');
     }
+    updateSource();
     if(force||(follow&&changed&&active>=0))revealLine(anchor,force);
     return anchor;
   }
   function seek(pos,play,index=-1,manual=true){
+    if(manual&&readingSelection>=0)selectReading(-1);
     if(player?.audio===audio){
       if(manual)player.retained=true;
       if(audio.readyState>=1){waiting=null;pos=Math.min(pos,audio.duration||pos);audio.currentTime=pos}
@@ -2557,13 +2672,15 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
   }
   const help=el('div','',T('Text only. Select a line to mark a passage.','本场只有文字，点击一行即可标记片段。'));
   if(preview){
-    const read=el('div','inline',el('strong','',T('Listening to ','正在听 ')+player.s.name),
+    player.previewStatus=el('strong');refreshPreviewStatus();
+    const read=el('div','inline',player.previewStatus,
       btn('readLink',T('Return to audio','返回播放'),()=>openRecord(player.s,player.audio.currentTime,false,player.active)),
       clip);
     if(media)read.append(btn('light',T('Play this interview','播放本场'),()=>openRecord(s,position,true,active),'mic'));
     transport.append(read);
   }else if(media){
-    player={audio,s,start,stopFollowing,resumeFollowing,quiet,preload,retained:reuse&&player.retained,
+    player={audio,s,start,stopFollowing,resumeFollowing,chosenCues,quiet,preload,retained:reuse&&player.retained,
+      refreshTimeline(){if(!this.preview)showTimeline(audio.duration||s.duration,waiting??audio.currentTime)},
       get active(){return active},get waiting(){return waiting}};
     if(!reuse){
       audio.controls=true;audio.preload='metadata';audio.src=media;
@@ -2586,6 +2703,7 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
       if(audio!==player?.audio)return;
       if(event.type==='play'){pauseRows();player.retained=true;player.quiet=false}
       if(event.type==='pause'&&waiting===null)highlight(audio.currentTime);
+      refreshPreviewStatus();
       if(!drawer.open)showListenBar();
     };
     audio.ontimeupdate=()=>{if(audio===player?.audio&&waiting===null&&!audio.paused)highlight(audio.currentTime)};
@@ -2593,6 +2711,7 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
       if(audio!==player?.audio||waiting!==null)return;
       // Seeking with the native controls bypasses the custom timeline.
       const manual=audio.paused&&Math.abs(audio.currentTime-position)>.001;
+      if(manual&&readingSelection>=0)selectReading(-1);
       if(manual)player.retained=true;
       highlight(audio.currentTime,manual&&follow);
     };
@@ -2611,9 +2730,9 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
   close.focus();lines.scrollTop=0;
   if(reuse&&!audio.paused){
     const playing=highlight(waiting??audio.currentTime,true,previous);
-    const requested=locate(t,target).anchor;
-    if(requested>=0&&playing!==requested){
-      stopFollowing();revealLine(requested,true);
+    const requested=locate(t,target);
+    if(requested.anchor>=0&&playing!==requested.anchor){
+      stopFollowing();selectReading(requested.current);revealLine(requested.anchor,true);
     }
   }else if(target>=0&&!hasTime(s.lines[target]))highlight(t,true,target);
   else seek(t,autoplay,target,false);
@@ -2657,9 +2776,34 @@ function currentRoute(){
   if((mode==='practice'||mode==='bank'&&!lineView())&&quiz&&quiz!==answers[0])params.set('pick',all.indexOf(quiz));
   return route+(params.size?'?'+params:'');
 }
-// Only allowlisted identifiers and ordinal positions belong in browser history.
-// Keep searches in memory for Back/Forward, never in the URL, title or stored state.
-const queries=new Map();
+// Ordinal routes remain readable by old copies. This tab can use the original
+// card objects and exact filter values even after an edit changes their order.
+// Only an opaque visit number goes into history.state.
+const visits=new Map();
+function visitState(){
+  return {mode,scope,tag,cat,narrow,rating,resultView,browsing,showEmptyMultiple,hitPage,
+    query:search.value,quickOrigin,searchArea,quiz,selected,topic,pair:pair.slice(),practiceReturn,reveal,
+    directoryOpen,top:paper.scrollTop,scroll:choices.scrollTop};
+}
+function restoreView(saved){
+  resetScope();
+  ({mode,scope,tag,cat,narrow,rating,resultView,browsing,query:search.value,quickOrigin,searchArea,
+    quiz,selected,topic,practiceReturn,reveal,directoryOpen}=saved);
+  pair=saved.pair.slice();
+  panel(false);render(true,undefined,saved);
+}
+function visitWarning(saved){
+  if(saved.narrow!==narrow||mode==='topics'&&saved.topic!==topic)
+    return T('The previous topic is no longer available with these filters. Review the updated results.',
+      '原主题已合并、改名或不再符合筛选条件，请核对更新后的结果。');
+  if(saved.tag!==tag)return T('The previous tag is no longer available. The tag filter was cleared.',
+    '原标签已不可用，已清除标签筛选。');
+  if(mode==='topics'&&saved.pair.some(c=>!pair.includes(c)))
+    return T('The previous comparison changed. Check the selected answers.','原对照题已变化，请核对当前选中的回答。');
+  if((mode==='practice'||mode==='bank'&&!lineView())&&saved.quiz&&saved.quiz!==quiz)
+    return T('The previous card was deleted or no longer matches. Review the updated results.',
+      '原题卡已删除或不再符合筛选条件，请核对更新后的结果。');
+}
 let visit=Date.now();
 function recordLocation(doc=''){
   documentRoute=doc;
@@ -2669,13 +2813,13 @@ function recordLocation(doc=''){
     sections()[mode]+(!wide()&&cat?' · '+trCategory(cat):'');
   document.title=label+' · Interview Atlas';
   if(restoring)return;
-  const state={query:search.value,origin:quickOrigin,area:searchArea};
+  const state=visitState();
   const same=location.hash==='#'+key||(!location.hash&&key==='home');
-  if(same&&history.state?.visit)queries.set(history.state.visit,state);
+  if(same&&history.state?.visit)visits.set(history.state.visit,state);
   if(same)return;
   try{
     history.pushState({visit:++visit},'','#'+key);
-    queries.set(visit,state);
+    visits.set(visit,state);
   }catch{location.hash=key}
 }
 function restoreLocation(){
@@ -2695,8 +2839,9 @@ function legacyRoute(key){
   const bankKey=route.match(/^bank([KPASH])(?:\/([\w-]+))?$/);
   if(bankKey||Object.hasOwn(routes,route)){
     resetScope();mode=bankKey?'bank':routes[route];
-    const saved=restoring?queries.get(history.state?.visit):null;
-    search.value=saved?.query??'';quickOrigin=saved?.origin??null;searchArea=saved?.area??'auto';
+    const saved=restoring?visits.get(history.state?.visit):null;
+    if(saved?.mode===mode&&!wide()){restoreView(saved);return true}
+    search.value='';
     reveal=false;pair=[];topic=cat=narrow=rating='';quiz=null;
     if(!wide()){
       const index=k=>/^\d+$/.test(params.get(k))?Number(params.get(k)):-1;
@@ -2775,23 +2920,31 @@ function deep(){
   }
   const session=sessionFor(params.get('id'));
   if(!session)return false;
-  const c=/^\d+$/.test(params.get('card'))?session.cards[Number(params.get('card'))]:null;
+  const ordinal=/^\d+$/.test(params.get('card'))?Number(params.get('card')):-1;
+  const c=session.cards[ordinal];
+  // Pre-line bookmarks used the card order of the original page. A saved
+  // HTML copy retains that order in the same snapshot used by reports.
+  const cue=session.raw.reviewCues?.[ordinal];
+  const original=Array.isArray(cue)&&params.has('t')&&cue[0]===secs(params.get('t'))
+    &&Number.isSafeInteger(cue[1])&&session.lines[cue[1]]?.t===cue[0];
   goSession(session,'',!params.has('t')&&!c);
   // Following an explicit bookmark should seek silently even if this audio
   // was already playing. Merely expanding the transcript still keeps playing.
   if(player?.s===session&&(params.has('t')||c))player.audio.pause();
   // A downloaded Markdown file may refer to an edited or reordered copy.
   // Use the index to disambiguate equal timestamps only when the time agrees.
-  if(c&&Number.isFinite(c.t)&&c.session===session&&(!params.has('t')||c.t===secs(params.get('t')))){
+  if(params.has('line')&&params.has('t')){
+    const t=secs(params.get('t'));
+    const target=referencedLine(session,params.get('line'),t);
+    openRecord(session,t,false,target>=0?target:session.timeline.find(l=>l.t===t)?.index??-1);
+  }else if(original){
+    openRecord(session,cue[0],false,cue[1]);
+  }else if(c&&Number.isFinite(c.t)&&c.session===session&&(!params.has('t')||c.t===secs(params.get('t')))){
     openRecord(session,c.t,false,cardLine(c));
   }
   else if(params.has('t')){
     const t=secs(params.get('t'));
-    const ref=params.get('line'),index=Number(ref?.split('.')[0]);
-    const line=Number.isSafeInteger(index)?session.lines[index]:null;
-    const valid=ref&&line&&lineRef(line)===ref&&
-      (hasTime(line)?line.t<=t&&(line.end<=line.t||t<line.end):t===0);
-    openRecord(session,t,false,valid?index:session.timeline.find(l=>l.t===t)?.index??-1);
+    openRecord(session,t,false,session.timeline.find(l=>l.t===t)?.index??-1);
   }
   return true;
 }

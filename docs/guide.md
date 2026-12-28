@@ -137,6 +137,24 @@ In the third command, supply the full separate input collection to `--add`. Incl
 
 第三条命令中，`--add` 指向独立的新面试输入目录，包含希望继续保留的全部新增场次。即使本次没有新增也要包含此前追加的场次。只有不需要保留任何追加场次时才可省略。迁移复用上次档案时会在复制媒体前核对场次标识。若缺少场次，请检查文件名和两个输入目录。仅在有意生成精简档案时使用 `--allow-omissions`。未导出修改时可省略 `--edits`。后续继续使用同一旧档案执行 `migrate`，并用 `--reuse` 指向上一版以继承来源匹配的人工校订。每次都重新复制并校验原件副本。新增录屏沿用常规语音和提取选项。若是早期 Interview Atlas 输出且没有上述六目录旧格式，请对原始输入使用 `build`。
 
+## Continuity
+
+**Source lines.** Start a card from the transcript to select the exact line, particularly when the same question occurs twice. A resolved untimed or same-start line can carry an optional `sourceRef` in exported cards and a `line` parameter in links. These refer to a line number and a check value for the text and time. Leave them unchanged when editing the prompt. Changing the timestamp selects a new source. Rebuild with the matching transcript and the latest edits JSON.
+
+**原文定位。** 相同问题反复出现时，先选中对应的转写行，再从该行建卡。已定位的无时码或同起点题卡可带有 `sourceRef`，链接中有对应的 `line` 参数，用行号和文本、时间的校验值核对原句。改题干时请保留这些值。修改起点会重新定位。重建时请使用匹配的转写和最新修改 JSON。
+
+**Links and history.** Open the edited HTML before downloading documents if you want links to that copy. When an old link has only a time and card number, an edited HTML copy checks the original question order saved before the first edit. An independent rebuild without that snapshot can leave same-time questions ambiguous. Save a fresh link from the correct line. Back and Forward remember the selected question and comparison in the same tab. Reloading discards that private navigation state.
+
+**链接与历史。** 若想让文档指向编辑副本，请先打开该副本，再下载文档。只有时间和题序的旧链接，会在 HTML 副本中按首次编辑前保存的原始顺序定位。独立重建的档案若缺少原序快照，可能无法区分同刻的题，请从正确的原文行重新收藏。当前标签页内前进和后退可恢复选题和对照组，刷新后不再保留这部分私人浏览状态。
+
+**Migration checks.** The CLI lists the original inventory check, the question index result at import, and the comparison of TXT and SRT cues with the reader separately. A text or time difference can reflect an intentional correction. Both versions are kept. Review the affected sessions under Manage data and use `verify` to repeat the attachment comparison. A backup verification alone cannot tell which wording is accurate.
+
+**迁移核对。** 命令行分别报告原件副本校验、迁移时题目索引的核对结果，以及 TXT 和 SRT 与阅读器逐段对照的结果。文字或时间差异可能来自人工校订，两份内容都会保留。在数据管理中查看受影响场次，用 `verify` 可重新比对附件。原件副本一致不能证明转写准确。
+
+**Conflicts.** If another tab edits a comment, resolve each pending draft separately. Save a copy or discard the draft before closing the tab. Session storage can recover drafts after a reload when available. Only saved notes belong in a backup. If a repeated passage has changed, confirm its destination before including the note in a reply.
+
+**评论冲突。** 其他标签页修改同一评论后，可逐条处理未决草稿。关闭标签页前请先另存或放弃。会话存储可用时，刷新后可以恢复草稿。导出的批注备份只包含已保存的内容。遇到同文段落变动时，请核对标注归属后再汇总回复。
+
 ## Reader
 
 ### Search, listen and rehearse · 检索、回听与复练
