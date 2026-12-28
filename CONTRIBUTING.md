@@ -22,4 +22,9 @@ Run the editor round trip with Node.js, Playwright and Chromium. Set `ATLAS_BROW
 npm install --no-save --ignore-scripts playwright@1.62.1
 npx playwright install chromium
 node tests/browser.cjs
+node tests/reader.cjs
+node tests/overview.cjs
+node tests/compat.cjs
+node tests/search.cjs
+node tests/playback.cjs
 ```

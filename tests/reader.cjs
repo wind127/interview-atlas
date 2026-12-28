@@ -64,6 +64,7 @@ async function check() {
     assert.equal(await button("Cards · 5").getAttribute("aria-pressed"), "true");
     await button("Transcript lines · 5").click();
     assert.equal(await page.locator("#content .segment").count(), 5);
+    await button("Cards · 5").click();
     for (const [i, alias] of aliases.entries()) {
       await query("Atlas " + alias);
       assert.equal(await page.locator(".question").innerText(), "Shared question " + i);

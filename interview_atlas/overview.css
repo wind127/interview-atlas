@@ -56,7 +56,27 @@
 .ov [data-kind=keep] {--kind:#3bae79}
 .ov [data-kind=question] {--kind:#cb9636}
 .ov [data-kind=concern] {--kind:#d16a5f}
-.ovBlock {position:relative;padding-right:34px;min-height:30px}
+.ovBlock {position:relative;padding-right:34px;min-height:30px;cursor:pointer}
+.ovBlock:hover {background:var(--wash)}
+.ovInline {display:block}
+.ovInline button {display:block;font-size:14px;white-space:pre-wrap;color:var(--ink);line-height:1.55;text-align:left;background:var(--surface);margin:6px 0;padding:5px 9px;border-left:3px solid var(--kind)}
+.ovInline button:hover {text-decoration:underline}
+.ovUnmatched {border:1px solid var(--rule);border-radius:9px;margin-top:16px;padding:14px;background:var(--wash)}
+.ovUnmatched .ovNote {margin-top:10px}
+.ovAll {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
+.ovAll .ovBody {display:block;min-width:0;margin:0;padding:0 14px 14px;border:1px solid var(--rule);border-radius:9px;max-height:clamp(250px,32dvh,540px);overflow:auto;scroll-padding-top:65px}
+.ovAll .ovBody:first-child {grid-column:span 2}
+.ovAll .ovReading>.ovHead {position:sticky;top:0;background:var(--surface);padding:12px 0 6px;z-index:1;margin:0 0 10px;border-bottom:1px solid var(--rule)}
+.ovAll h2 {font-size:18px}
+.ovAll .ovAside {position:static;border:0;border-top:1px solid var(--rule);padding:14px 0 0;margin-top:16px;max-height:none;overflow:visible}
+.ovAll .ovJump {display:inline-flex}
+@container(max-width:940px){
+ .ovAll {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@container(max-width:620px){
+ .ovAll {display:block}
+ .ovAll .ovBody {max-height:none;overflow:visible;margin-bottom:16px}
+}
 .ov .prose blockquote.ovBlock {padding-right:38px}
 .ovBlock[data-kind] {background:var(--wash);box-shadow:inset 3px 0 var(--kind);padding-left:10px}
 .ovMark {display:inline-flex;justify-content:center;align-items:center;border-radius:50%;color:var(--accent);width:29px;height:29px;border:1px solid var(--rule);font-size:13px;font-weight:600;float:right}
@@ -82,4 +102,20 @@
  .ov .ovPrimary {padding:9px}
  .ov .prose li {margin:.7em 0}
  .ovMark {width:31px;height:31px}
+}
+.ovPrint {display:none}
+@media print {
+ html:has(.ovPrint),body:has(.ovPrint),#shell:has(.ovPrint),main:has(.ovPrint),#paper:has(.ovPrint),#content:has(.ovPrint) {
+  display:block!important;position:static!important;height:auto!important;max-height:none!important;overflow:visible!important;
+  padding:0!important;margin:0!important;max-width:none!important;background:white!important;color:black!important;color-scheme:light
+ }
+ body:has(.ovPrint)>:not(#shell),body:has(.ovPrint) dialog::backdrop,#shell:has(.ovPrint)>:not(main),
+ main:has(.ovPrint)>:not(#paper),#content:has(.ovPrint)>:not(.ovPrint) {display:none!important}
+ .ovPrint {display:block;font-size:11pt}
+ .ovPrint .prose {max-width:none;line-height:1.55;color:black}
+ .ovPrint :is(h1,h2,h3,h4) {break-after:avoid;color:black;margin-top:1em}
+ .ovPrint .tableScroll {overflow:visible}
+ .ovPrint table {width:100%;table-layout:fixed;font-size:10pt}
+ .ovPrint :is(th,td) {min-width:0;padding:4pt;overflow-wrap:anywhere}
+ .ovPrint tr {break-inside:avoid}
 }

@@ -18,7 +18,7 @@ async function main() {
     audio:"track.flac",txt:"words.txt",srt:"words.srt",summary:"Room allocation",cards:[card],
     segments:[[2.5,5,card.q],[6,11,card.a]]};
   const db={reviews:[{id:"07",n:"Willow",count:1,src:"demo.mp4"}],groups:{S1:"Capacity"},
-    rows:[{...card,i:"07",k:1,g:"S1",cat:"S"}],reports:["A","B","C","D"],docs:{}};
+    cats:{S:["Scenarios","S","Plan room capacity"]},rows:[{...card,i:"07",k:1,g:"S1",cat:"S"}],reports:["A","B","C","D"],docs:{}};
   for(const file of ["track.flac","words.txt","words.srt","demo.mp4","list #1.csv","extra.md"])
     write("old/"+file,"synthetic fixture only");
   const links=["player.html#id=07&t=2.5","player.html#id=07","track.flac","words.txt","words.srt",
@@ -80,6 +80,90 @@ async function main() {
     await open("#id=07");
     await active("sessions");
     assert(!await p.locator("#drawer").isVisible());
+    // Create bookmarks through real clicks, then use browser history and reload.
+    const nav=mode=>p.locator('#rail [data-mode="'+mode+'"]').click();
+    const route=hash=>p.waitForURL(url("new/index.html")+hash);
+    const readMarkdown=async selector=>{
+      const pending=p.waitForEvent("download");
+      await p.locator(selector).click();
+      return fs.readFileSync(await (await pending).path(),"utf8");
+    };
+    const targets=body=>Array.from(body.matchAll(/\]\(([^)]+)\)/g),m=>m[1]);
+    const readerDownload="#reader .modalFoot button";
+    await p.getByRole("button",{name:"人工复盘原文"}).first().click();
+    await route("#review07");
+    const reviewMd=await readMarkdown(readerDownload);
+    assert(reviewMd.includes("](./index.html#id="));
+    assert(!reviewMd.includes("](../index.html#"));
+    await p.reload();
+    await review.waitFor();
+    assert.equal(await p.innerText("#readerTitle"),"Willow");
+    await p.keyboard.press("Escape");
+    await review.waitFor({state:"hidden"});
+    await nav("bank");
+    await route("#bank");
+    const initial=await p.title();
+    await p.locator('#filters select[aria-label="分类"]').selectOption("scenarios");
+    await route("#bankS");
+    assert.notEqual(await p.title(),initial);
+    await p.locator('#filters select[aria-label="主题"]').selectOption("Capacity");
+    await route("#bankS/S1");
+    await p.reload();
+    const topic=p.locator('#filters select[aria-label="主题"]');
+    assert.equal(await topic.inputValue(),"Capacity");
+    assert((await p.innerText(".categoryDescription")).includes("Plan room capacity"));
+    const uid=payload.sessions[0].id;
+    const replay="#id="+uid+"&t=2.5&card=0";
+    const disk=fs.readFileSync(to("new/05-question-bank/scenarios.md"),"utf8");
+    const downloadBank=()=>readMarkdown(".bankDownloads button");
+    const downloaded=await downloadBank();
+    for(const [body,page,reviewPath] of [[disk,"../index.html","../04-reviews/"+uid+".md"],
+      [downloaded,"./index.html","./index.html#review07"]]){
+      assert(body.includes("Plan room capacity"));
+      assert.deepEqual(targets(body),[page+"#home",page+"#report0",page+"#practice",page+replay,reviewPath,page+replay]);
+    }
+    await p.fill("#search","reservations");
+    await p.press("#search","Enter");
+    assert(!/Willow|Capacity|reservations/i.test(p.url()+" "+await p.title()));
+    await nav("reports");
+    await route("#report");
+    await p.locator(".reportTile").nth(5).click();
+    await route("#report1");
+    await p.goBack();
+    await review.waitFor({state:"hidden"});
+    await route("#report");
+    await p.goBack();
+    await route("#bankS/S1");
+    await p.waitForFunction(()=>document.querySelector("#search").value==="reservations");
+    assert.equal(await topic.inputValue(),"Capacity");
+    await p.goForward();
+    await p.locator(".reportTile").first().waitFor();
+    await p.goForward();
+    await review.waitFor();
+    await route("#report1");
+    await p.reload();
+    await review.waitFor();
+    assert((await readMarkdown(readerDownload)).includes("](./index.html#ref="));
+    await p.keyboard.press("Escape");
+    await route("#report");
+    await p.locator(".reportTile").nth(2).click();
+    await route("#analysis2");
+    const heading=await p.innerText("#readerTitle");
+    await p.reload();
+    await review.waitFor();
+    assert.equal(await p.innerText("#readerTitle"),heading);
+    assert(!(await readMarkdown(readerDownload)).includes("](../index.html#"));
+    await open(replay);
+    await p.locator("#drawer").waitFor();
+    await open("#practice");
+    await active("practice");
+    await open("#home");
+    await active("home");
+    fs.copyFileSync(to("new/index.html"),to("new/reader (1).html"));
+    await p.goto(url("new/reader (1).html")+"#bankS");
+    assert(targets(await downloadBank()).every(t=>t.startsWith("./reader%20%281%29.html#")));
+    await p.goto(url("new/reader (1).html")+"#report0");
+    assert((await readMarkdown(readerDownload)).includes("](./reader%20%281%29.html#ref="));
     await p.goto(url("new/transfer-notes.html"));
     const bookmark=await p.locator("#tool").getAttribute("href");
     assert(bookmark.startsWith("javascript:"));

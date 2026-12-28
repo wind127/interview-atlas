@@ -145,6 +145,14 @@ Search the question bank with space-separated terms, including session names. Th
 
 题库可输入场次名和多个关键词，以空格分隔。场次与关键词同时作用于题卡和转写，分类、知识点、原始标签和掌握情况只筛选题卡。旧分类名仍可搜。点击命中结果可回到原时间。密度图按各时间段的转写字数计算，不代表音量。同一页面内切换场次会保持倍速，可用底部播放条返回或停止播放。
 
+Choose **Read multiple** to keep several answers open. Selecting transcript results keeps that view as you change keywords or sessions. A new category clears an incompatible topic. Changing the session clears the original tag. Open a question or a line silently to read the surrounding text. Pause and close the transcript to resume later from the bottom bar in this tab. If playback fails, open the audio file directly or retry.
+
+选择「多题阅读」可同时展开多道题。选择逐条转写后，换词或切换场次仍显示转写。切换分类会清除不适用的知识点，切换场次会清除原始标签。点「看原文」或「看上下文」可静默阅读。暂停后关闭转写，可从本标签页底部续听。播放失败可直接打开音频文件或重试。
+
+Bookmark a category, topic, session review or report. Searches stay in memory for Back and Forward in the current page and clear on reload. Topic positions can change if you rebuild with different inputs. Place downloaded category, report and session Markdown **next to the HTML reader you downloaded them from**. Leave generated Markdown in its numbered folders. Category files link to the first example in each topic, individual exchanges, session reviews, the home page, frequency report and practice.
+
+可将分类、知识点、单场复盘或报告加入书签。用浏览器前进和后退时可找回当前页面内的搜索词，刷新后搜索词清空。更换输入重建后，知识点的位置可能变化。网页下载的分类、报告、单场复盘 Markdown 要放在**提供下载的 HTML 文件旁**。生成时写入编号目录的 Markdown 请保留原位置。分类文件含各章首题、逐题回听、单场复盘、首页、高频统计和复练入口。
+
 Every newly generated session review covers all extracted cards. Local rules identify possible evidence, select sentences in their original order and suggest exercises. They can miss a negation or a speaker change and cannot reproduce individual editorial judgment. Check dates, numbers, wording, and speaker attribution before using an answer. Changing the question, answer or category flags an untouched automatic suggestion for refresh. Export edits and rebuild for a fresh draft. Manually changed notes take precedence.
 
 新建单场复盘覆盖已提取的所有题卡。本地规则从回答中选取原句，保留先后顺序，给出核实方向和练习。它仍可能漏判否定或说话人切换，精编需要本人复核。使用前请核对日期、数字、表述和说话人。改动问题、回答或分类时，未改过的自动建议会标为待更新。导出题卡修改 JSON 后重建即可刷新，人工改过的备注优先保留。
@@ -154,6 +162,10 @@ Every newly generated session review covers all extracted cards. Local rules ide
 Open **Review board** for the current analysis or the imported panels. Select a theme, comment on a panel, or mark a passage as a suggestion, keeper, question or concern. Copying a reply only prepares text. Nothing is sent. The browser stores notes for this page when permitted. Export notes before moving the archive, clearing storage or switching profiles. Keep the backup private because it can include quoted text. Practice drafts stay in memory. Card edits, board notes and the HTML archive have separate exports.
 
 「复练概览」可以在本次分析和导入的历史面板间切换，可换主题、写面板评论、将段落标为建议、保留、疑问或顾虑。复制回复只生成文字。浏览器允许时会在本地保存批注，移动目录、清理存储或切换配置前要导出批注 JSON。备份含引用片段，请私下保存。复练输入只在内存里。题卡修改、面板批注、网页副本分别导出。
+
+Panel comments save as you type if browser storage is available. Cancel restores the previous text. Print all five panels without annotations, comments or controls. When importing an old backup, matched passages receive their marks immediately. Check **Unmatched legacy notes** for entries you can reattach manually. They remain in the notes export.
+
+浏览器允许本地存储时，面板评论随输入保存，取消可恢复原文。打印时会列出全部五个面板，隐藏标注、评论和操作按钮。导入旧批注时，能匹配的直接恢复，其余留在「未匹配的旧版批注」中，可手动关联，导出时也会保留。
 
 1. If you saved notes on the earlier six-folder review board, open **Manage data → Local transfer guide**. Drag the green link to your bookmarks bar. Open the original board at its original location in the same browser profile. Activate that bookmark on the local page and save the notes file privately.
 2. Open **Review board** in the new archive and import the JSON. Confirm the import after reviewing the prompt. Verify your comments and marks. Remove the temporary bookmark. The exporter reads only the current board’s two note entries. It leaves the originals untouched and cannot recover cleared storage.

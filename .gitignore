@@ -20,6 +20,8 @@
 !/tests/reader.cjs
 !/tests/overview.cjs
 !/tests/compat.cjs
+!/tests/search.cjs
+!/tests/playback.cjs
 !/examples/sample.srt
 !/examples/sample.review.json
 !/.github/workflows/tests.yml

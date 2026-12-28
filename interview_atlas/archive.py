@@ -41,7 +41,8 @@ def _link(s, t, card=None):
         index = next(i for i, row in enumerate(s["cards"]) if row is card)
         suffix = f"&card={index}"
     label = _time(t) if t or s["segments"][0]["end"] else "Transcript"
-    return f"[{label}](../index.html#id={s['id']}&t={int(t)}{suffix})"
+    seconds = format(t, ".9f").rstrip("0").rstrip(".")
+    return f"[{label}](../index.html#id={s['id']}&t={seconds}{suffix})"
 
 
 def _source(s, c):
@@ -134,6 +135,31 @@ def _reports(out: Path, sessions: list, groups: dict):
     _write(out / "timeline.md", "\n\n".join(timeline))
 
 
+def _question_bank(key, pairs, history=None):
+    """Keep one chapter shortcut per topic and both source links per card."""
+    content = [f"# {key.title()}"]
+    description = (history or {}).get("categoryDescriptions", {}).get(key)
+    if description:
+        content.append(_md(description))
+    content.append("[Home](../index.html#home) · [Topic frequency](../index.html#report0) · "
+                   "[Practice](../index.html#practice)")
+    chapters = defaultdict(list)
+    for s, card in pairs:
+        chapters[card["topic"]].append((s, card))
+    if not chapters:
+        content.append("No cards in this category yet.")
+    else:
+        links = []
+        for topic, rows in chapters.items():
+            s, card = rows[0]
+            links.append(f"- {_md(topic)} · {_link(s, card['t'], card)}")
+        content.append("## Topics\n\n" + "\n".join(links))
+        for topic, rows in chapters.items():
+            content.append("## " + _md(topic))
+            content.extend(_card(s, card) for s, card in rows)
+    return "\n\n".join(content)
+
+
 def export(root: Path, sessions: list[dict], history=None):
     for directory in ("01-sources", "02-audio", "03-transcripts", "04-reviews",
                       "05-question-bank", "06-analysis"):
@@ -160,14 +186,13 @@ def export(root: Path, sessions: list[dict], history=None):
             groups[c["topic"]].append((s, c))
             text = _card(s, c)
             header += [f"## {_md(c['topic'])} · {c['category']}", text]
-            banks[c["category"]].append(f"## {_md(c['topic'])}\n\n{text}")
+            banks[c["category"]].append((s, c))
         if not s["cards"]:
             header.append("No cards yet. Review the transcript and add speaker labels or a sidecar.")
         _write(root / "04-reviews" / f"{uid}.md", "\n\n".join(header))
     _write(root / "01-sources" / "manifest.json", _json(manifest))
     for key in CATEGORIES:
-        cards = banks.get(key, ["No cards in this category yet."])
-        _write(root / "05-question-bank" / f"{key}.md", "\n\n".join([f"# {key.title()}", *cards]))
+        _write(root / "05-question-bank" / f"{key}.md", _question_bank(key, banks[key], history))
     _reports(root / "06-analysis", sessions, groups)
     insights = analyze(sessions)
     for report in insights["reports"]:

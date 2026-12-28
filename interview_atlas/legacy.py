@@ -353,7 +353,12 @@ def migrate(source, entry, out, edits, previous, counts):
             json.dumps(stats, indent=2), encoding="utf-8")
         print(f"Verified {stats['files']} original files, {stats['segments']} transcript cues, "
               f"{stats['timestamps']} replay links. Unavailable videos: {stats['unavailableVideos']}.")
+        descriptions = {
+            CATEGORIES[code]: row[2] for code, row in data.get("cats", {}).items()
+            if code in CATEGORIES and isinstance(row, list) and len(row) >= 3 and isinstance(row[2], str)
+        }
         return sessions, {**stats, "reports": reports, "featured": _feature(page, ids),
+                          "categoryDescriptions": descriptions,
                           "groupsByCode": data["groups"], "overview": board,
                           "refs": refs.targets, "catalog": catalog}
     except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as error:

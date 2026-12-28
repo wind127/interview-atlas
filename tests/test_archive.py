@@ -47,6 +47,25 @@ class Archive(unittest.TestCase):
                 self.assertTrue(dest.is_file() and self.out.resolve() in dest.parents, href)
         self.cli("build", self.out / "03-transcripts", "-o", self.base / "edited")
 
+    def test_category_links_include_chapters_reviews_and_navigation(self):
+        self.cli("demo", "-o", self.out)
+        sessions = self.data()
+        for path in self.out.glob("05-question-bank/*.md"):
+            groups = {}
+            for session in sessions:
+                for i, card in enumerate(session["cards"]):
+                    if card["category"] != path.stem:
+                        continue
+                    link = f"../index.html#id={session['id']}&t={card['t']:g}&card={i}"
+                    review = f"../04-reviews/{session['id']}.md"
+                    groups.setdefault(card["topic"], []).append((review, link))
+            expected = ["../index.html#" + key for key in ("home", "report0", "practice")]
+            expected.extend(rows[0][1] for rows in groups.values())
+            for rows in groups.values():
+                for pair in rows:
+                    expected.extend(pair)
+            self.assertEqual(re.findall(r"\]\((.*?)\)", path.read_text(encoding="utf-8")), expected)
+
     def test_identical_names_untimed_and_count_by_session(self):
         for name in ("a", "b"):
             p = self.src / name
