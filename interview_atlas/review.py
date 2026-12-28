@@ -168,7 +168,20 @@ _COMBINED = re.compile(
 )
 
 
+# Spoken Mandarin may have no question mark at the change of speaker.
+# Require a direct second-person prompt and a first-person action. A comma
+# alone also occurs in ordinary narration and does not establish a turn.
+_MANDARIN_TURN = re.compile(
+    r"((?:那|那么)?[你您]们?(?:当时|具体|通常|平时|一般|是|会){0,2}"
+    r"(?:怎么|如何|为什么)[^,，.。?!？！“”「」]{1,160})[,，。]\s*"
+    r"(我(?:们)?(?:会|负责|用|先|选择|采用|通过|做了|加了|把|当时|主要)[^?？]{2,})"
+)
+
+
 def _split_cue(text):
+    spoken = _MANDARIN_TURN.fullmatch(text)
+    if spoken:
+        return spoken.groups()
     pair = _COMBINED.fullmatch(text)
     if pair:
         q, a = pair.groups()

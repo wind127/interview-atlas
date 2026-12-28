@@ -176,7 +176,7 @@ def collect(args, root: Path, out: Path, edits, counts, previous, cache):
         strategy = "sidecar" if "review" in files else args.extract
         session = dict(id=uid, name=key, source=key, date=_date_from(key.rsplit("/", 1)[-1]),
                        segments=segments, audio=relative, edited=False, revision=revision,
-                       review_key=digest(["cards-2", strategy, args.ollama, text_key]))
+                       review_key=digest(["cards-3", strategy, args.ollama, text_key]))
         _review(args, files, session, old, edits, counts)
         state = _record(session, media_key, text_key, audio)
         archive.save(state)

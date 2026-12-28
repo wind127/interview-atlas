@@ -116,6 +116,21 @@ class AutomaticTurns(unittest.TestCase):
         self.assertEqual(cards[0]["t"], 0.25)
         self.assertEqual(cards[0]["a"], "I read a trace.")
 
+    def test_mandarin_asr_comma_before_first_person_reply(self):
+        question = "你是怎么解决重复预约问题的"
+        first = "我会给每个请求分配一个唯一编号。"
+        second = "如果请求超时，客户端就使用相同的编号重试。"
+        for punctuation in (",", "，", "。"):
+            segments = rows(question + punctuation + first, second)
+            card, = infer_review(segments)["cards"]
+            self.assertEqual(card["q"], question)
+            self.assertEqual(card["a"], first + " " + second)
+            self.assertEqual(card["t"], segments[0]["start"])
+            self.assertIn("待核实", card["note"])
+        for text in ("我想知道你是怎么做的，我当时并不清楚。",
+                     "你是怎么评估的，我想问的是准确率。", "你负责项目，我负责测试。"):
+            self.assertEqual(infer_review(rows(text))["cards"], [])
+
     def test_labels_mode_preserves_strict_pairing(self):
         segments = rows("Q: Test?", "A: Yes.", "More detail.", "How is it built?", "By hand.")
         strict = infer_review(segments, mode="labels")["cards"]
