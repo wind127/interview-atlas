@@ -101,10 +101,24 @@ async function check() {
     assert.match(await current(), /Only line 5\b/);
     await page.locator(".cuePin").nth(2).click();
     assert.match(await current(), /Only line 4\b/);
+    // Seek and playback events are asynchronous. Anchor this test to a settled
+    // position, then freeze the clock to measure the actual change in seconds.
+    await page.waitForFunction(() => {
+      const a = document.querySelector("audio");
+      return !a.seeking && a.readyState >= 2 && a.currentTime > 4.05 && a.currentTime < 5;
+    });
+    const anchor = await page.locator("audio").evaluate(a => { a.pause(); return a.currentTime; });
+    const waitForSeek = expected => page.waitForFunction(t => {
+      const a = document.querySelector("audio");
+      return !a.seeking && Math.abs(a.currentTime - t) < 0.04;
+    }, expected);
     await button("+10s").click();
+    await waitForSeek(anchor + 10);
     assert((await clock()) >= 14);
     await button("−10s").click();
+    await waitForSeek(anchor);
     assert((await clock()) < 8);
+    await page.locator("audio").evaluate(a => a.play());
     await page.dispatchEvent("#lines", "wheel");
     await button("Follow audio").click();
     await button("Close").click();
