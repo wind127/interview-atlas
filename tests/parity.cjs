@@ -40,7 +40,12 @@ async function testLibrary(context) {
   await page.waitForSelector(".reviewDirectory .sourceRow:not(.headers)");
   await page.locator(".reviewDirectory .actions button").last().click();
   await page.waitForSelector("#reader[open]");
+  assert.equal(page.url(), archive + "#review42");
   await page.keyboard.press("Escape");
+  // The close event restores the session URL asynchronously. Going to the
+  // same bookmark before that happens does not dispatch a hashchange.
+  await page.waitForURL(url => /^#review(?:\?|$)/.test(url.hash));
+  assert.equal(await page.locator("#reader[open]").count(), 0);
   for (const key of ["review42", "report0", "report1", "report2", "report3"]) {
     await page.goto(archive + "#" + key);
     const doc = page.locator("#reader[open] .prose");
@@ -55,6 +60,7 @@ async function testLibrary(context) {
     assert.equal((md.match(/\]\(\.\/index\.html#/g) || []).length, 3);
     await doc.getByRole("link", {name:"Home", exact:true}).click();
     await page.waitForSelector(".spotlight");
+    await page.waitForURL(archive + "#home");
     assert.equal(await page.locator("#reader[open]").count(), 0);
   }
 
