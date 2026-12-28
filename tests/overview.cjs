@@ -54,6 +54,8 @@ async function check() {
     const upload = data => page.locator(".ov input[type=file]").setInputFiles({
       name: "notes.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(data))
     });
+    // File.text() is asynchronous. A closed dialog retains the last preview.
+    const importPreview = page.locator("#confirm[open] .confirmText");
     const notes = page.locator(".ovNote");
     const exportNotes = async () => {
       const [download] = await Promise.all([page.waitForEvent("download"), click("Export notes JSON")]);
@@ -165,8 +167,8 @@ async function check() {
         {key:"B|table|Removed",kind:"concern",note:"Missing table"},
         {key:"ambiguous",kind:"concern",note:"Unclear"}]};
     await upload(mixed);
-    assert.match(await page.locator("#confirm .confirmText").innerText(), /5 unmatched/);
-    assert.match(await page.locator("#confirm .confirmText").innerText(), /no archive ID.*Panel A.*Comment A/);
+    assert.match(await importPreview.innerText(), /5 unmatched/);
+    assert.match(await importPreview.innerText(), /no archive ID.*Panel A.*Comment A/);
     await click("Cancel","#confirm");
     assert.equal(await notes.count(), 0);
     await upload(mixed);
@@ -368,9 +370,17 @@ async function check() {
       const name="twins-"+i+".html";
       fs.writeFileSync(file(name),sample);
       await openTest(name);
+      // Force the previous dialog to remain in the DOM during the next read.
+      await page.evaluate(() => {
+        const read = File.prototype.text;
+        File.prototype.text = async function() {
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          return read.call(this);
+        };
+      });
       for(const [j,payload] of [...order,...order].entries()){
         await upload(payload);
-        assert.match(await page.locator("#confirm .confirmText").innerText(),j===0?/Add 3 /:/Add 0 /);
+        assert.match(await importPreview.innerText(),j===0?/Add 3 /:/Add 0 /);
         await click("Import","#confirm");
         assert.deepEqual((await exportNotes()).notes.map(({id,...fields})=>fields),oldNative.notes);
         if(i===0)assert.deepEqual((await exportNotes()).notes,duplicates.notes);

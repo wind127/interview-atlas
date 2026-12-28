@@ -79,7 +79,7 @@ class ArchiveParity(unittest.TestCase):
             self.assertIn("[Meadow](" + video.name + ")",
                           (video.parent / "README.md").read_text(encoding="utf-8"))
             self.assertEqual(video.read_text(encoding="utf-8").splitlines(),
-                             ["[InternetShortcut]", "URL=" + (self.root / "historical/garden.mp4").as_uri()])
+                             ["[InternetShortcut]", "URL=" + (self.root / "historical/garden.mp4").resolve(strict=True).as_uri()])
             self.assertEqual((root / "legacy-original/复练清单.md").read_text(encoding="utf-8"),
                              "Original worksheet")
             bank = (root / "05-question-bank/scenarios.md").read_text(encoding="utf-8")
