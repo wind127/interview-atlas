@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src 'self' file:; img-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Interview Atlas</title>
+<style>
+:root {
+  color-scheme:light;
+  --pine:#103e35; --ink:#183b35; --grey:#556b65; --muted:#62726c;
+  --line:#dce2da; --lime:#d9f578; --paper:#f6f6ef; --teal:#126650;
+  --soft:#eaf3e8; --amber:#f8e4bd; --serif:Georgia,"Times New Roman","Songti SC",serif;
+  font:15px/1.55 "Segoe UI",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  background:var(--paper);color:var(--ink);font-variant-numeric:tabular-nums;
+}
+* {box-sizing:border-box}
+html,body,h1,h2,h3,p {margin:0}
+body {overflow:hidden}
+body,button,select,input,textarea {font:inherit;color:inherit}
+button,select {cursor:pointer}
+button {border:0;background:transparent;padding:0;text-align:inherit;touch-action:manipulation}
+button:disabled {cursor:default;opacity:.45}
+button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,[tabindex]:focus-visible {outline:3px solid #de8616;outline-offset:2px}
+button,select,input,textarea {max-width:100%;min-width:0}
+svg {display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+[hidden] {display:none!important}
+* {scrollbar-width:thin;scrollbar-color:#abbcb1 transparent}
+::selection {background:#d7ee94;color:var(--pine)}
+mark {background:#ffe594;color:inherit}
+.noscript {max-width:42rem;margin:10vh auto;padding:20px}
+#shell {display:grid;grid-template-columns:94px clamp(276px,21vw,340px) minmax(0,1fr);height:100vh;height:100dvh;overflow:hidden}
+.rail {background:var(--pine);color:#d4e5dd;display:flex;flex-direction:column;align-items:center;padding:19px 10px 14px;gap:8px;overflow:auto}
+.emblem {width:47px;height:47px;color:var(--lime);margin-bottom:28px}
+.rail button {display:flex;align-items:center;flex-direction:column;justify-content:center;text-align:center;padding:12px 2px;width:100%;gap:6px;font-size:12px;font-weight:550;border-radius:12px;line-height:1.3}
+.rail button:hover {background:#235446;color:white}
+.rail button[aria-pressed=true] {background:var(--lime);color:var(--pine)}
+.rail svg:not(.emblem) {width:23px;height:23px}
+#translate {margin-top:auto}
+#directory {display:flex;flex-direction:column;min-width:0;background:#fff;border-right:1px solid var(--line);overflow:hidden}
+.browser {padding:22px 20px 0}
+.brand {font:600 25px/1.3 var(--serif);letter-spacing:-.75px;color:var(--pine);margin:0 0 5px}
+#stats {font-size:13px;color:var(--grey);margin-bottom:24px}
+.searchBox {display:flex;align-items:center;gap:9px;border-radius:9px;border:1px solid #cfd9d0;padding:0 11px;color:var(--grey);background:#fff}
+.searchBox:focus-within {border-color:var(--teal);box-shadow:0 0 0 2px #dfefe8}
+.searchBox input {border:0;flex:1;outline:none;min-width:0;background:transparent;font-size:14px;height:41px;width:100%;padding:0;color:var(--ink)}
+.searchBox input::placeholder {color:#687a72}
+.searchBox input::-webkit-search-cancel-button {appearance:none}
+.searchBox svg {height:18px;width:18px}
+#clear {padding:7px 0}
+#filters {display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+select {appearance:none;border:1px solid #cfd9d0;border-radius:8px;background:none;font-size:14px;padding:8px 30px 8px 11px;line-height:1.4;white-space:nowrap;text-overflow:ellipsis}
+.drop {position:relative;display:flex;align-items:center;min-width:0;max-width:100%;flex:auto}
+.drop svg {position:absolute;right:9px;width:16px;height:16px;pointer-events:none}
+.drop select {width:100%}
+#filters .drop {flex-basis:100%}
+#filters select:hover,.searchBox:hover {border-color:#87a398}
+#directoryTitle {font-size:14px;font-weight:650;display:flex;align-items:center;gap:8px;margin:22px 0 8px}
+.quantity {font-size:12px;font-weight:500;background:#eef1ec;border-radius:10px;padding:0 7px;line-height:1.7;color:var(--grey)}
+#reset {margin-left:auto;color:var(--teal);font-weight:500;font-size:13px}
+#choices {min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 12px 24px;flex:1}
+.choice {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:13px 12px;margin:3px 0;border-radius:10px;line-height:1.45;color:#223d37}
+.choice:hover {background:#f4f6f1}
+.choice.active {background:#e5f1e8;color:#105442}
+.choice .copy {display:flex;flex-direction:column;min-width:0}
+.choice strong {font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.choice small {font-size:12.5px;color:var(--grey);margin-top:5px}
+.choice.active small {color:#336956}
+.choice .chevron {color:#658478;width:15px;height:15px}
+.choice.active .chevron {color:var(--teal)}
+.choice .count {font-size:12px;color:var(--grey);display:flex;align-items:center;gap:5px;flex:none}
+.choice .count svg {width:15px;height:15px}
+.sectionLabel {font-size:13px;color:var(--grey);padding:14px 12px 4px;font-weight:600;margin-top:12px;border-top:1px solid var(--line)}
+main {position:relative;display:flex;flex-direction:column;min-width:0;min-height:0}
+#paper {overflow:auto;overscroll-behavior:contain;min-height:0;flex:1;scrollbar-gutter:stable}
+#content {max-width:1330px;margin:0 auto;padding:32px clamp(24px,3.4vw,74px) 70px;overflow-wrap:anywhere}
+.topline,.inline,.actions,.keyline,.questionIndex,.topicTag,.jump,.readLink,.caption,.timeRow,.titleRow,.heroMeta,.practiceAction,.sectionHead,.tagLine {display:flex;align-items:center}
+.topline {justify-content:space-between;gap:12px;padding-bottom:20px;border-bottom:1px solid #d6ddcf;margin-bottom:30px}
+.inline {gap:9px;min-width:0}
+.crumb {font-size:14px;font-weight:600;color:#476258}
+.crumb svg {width:18px;height:18px;color:var(--teal)}
+.crumb .sep {color:#87958c;width:14px;height:14px}
+.local {font-size:12.5px;font-weight:500;color:#536a60;white-space:nowrap}
+.local svg {height:16px;width:16px}
+.titleRow {justify-content:space-between;align-items:center;gap:18px;margin-bottom:12px}
+.titleRow h1 {margin:0}
+h1,h2 {font-family:var(--serif);font-weight:500;color:#143f34;line-height:1.12}
+h1 {font-size:clamp(36px,3.5vw,58px);letter-spacing:-.038em}
+h2 {font-size:29px;letter-spacing:-.03em}
+:lang(zh-CN) h1,:lang(zh-CN) h2 {font-family:inherit;letter-spacing:.005em;font-weight:650;line-height:1.3}
+:lang(zh-CN) h1 {font-size:clamp(29px,3vw,44px)}
+:lang(zh-CN) h2 {font-size:24px}
+.heroMeta {font-size:14px;gap:9px;flex-wrap:wrap;color:var(--grey)}
+.heroMeta svg {height:17px;width:17px}
+.actions {flex-wrap:wrap;gap:10px}
+.action,.outline,.light,.jump,.readLink,.topicTag {font-weight:600;font-size:14px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:9px;padding:10px 15px;line-height:1.4}
+.action {background:var(--pine);color:white}
+.action svg {color:var(--lime)}
+.action:hover:not(:disabled) {background:#20624d}
+.outline {border:1px solid #b4c3ba}
+.outline:hover:not(:disabled) {background:#e6efe6}
+.light {background:#e4ede5;color:var(--pine)}
+.light:hover:not(:disabled) {background:#d6e5d8}
+.action svg,.outline svg,.light svg {width:17px;height:17px}
+.titleRow .action {flex:none}
+.sectionHead {gap:12px;justify-content:space-between;margin:32px 0 14px}
+.sectionHead strong {font-size:16px;font-weight:650}
+.sectionHead small {font-size:13px;color:var(--grey)}
+.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(14px,1.65vw,28px);margin:22px 0 0}
+.single {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;margin-top:22px}
+.source {display:flex;flex-direction:column;min-width:0}
+.timeRow {position:relative;gap:8px;font-size:13px;color:#425e54;padding:7px 0 13px;line-height:1.4}
+.datePoint {display:inline-block;width:11px;height:11px;background:var(--paper);border:2.5px solid var(--teal);border-radius:50%;flex:none}
+.source:last-child .datePoint {background:var(--teal)}
+.timeRow:after {content:"";flex:1;min-width:12px;border-top:1px solid #abbdb2;margin-left:4px}
+.timeRow .swap {background:var(--paper);padding-left:6px;position:absolute;right:0;font-size:12px;display:flex;gap:2px;align-items:center;cursor:pointer}
+.timeRow .swap:hover {color:var(--teal);text-decoration:underline}
+.swap select {position:absolute;inset:0;cursor:pointer;width:100%;opacity:0}
+.swap:focus-within {outline:2px solid #de8616}
+.swap svg {width:14px;height:14px}
+.sheet {border:1px solid #d9e0d6;border-radius:16px;background:#fff;padding:clamp(18px,1.8vw,30px);display:flex;flex-direction:column;flex:1;min-width:0}
+.keyline {justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:17px}
+.readLink {padding:4px 0;gap:5px;text-align:left;color:var(--teal);font-size:14px;overflow-wrap:anywhere;justify-content:flex-start}
+.readLink:hover,.quiet:hover {text-decoration:underline;text-underline-offset:3px}
+.readLink svg {width:15px;height:15px}
+.jump {color:#145b46;background:#edf4eb;gap:6px;white-space:nowrap;font-size:13px;padding:6px 9px;flex:none;border-radius:7px}
+.jump svg {width:16px;height:16px}
+.jump:hover {background:var(--lime);color:#163d33}
+.question {font-size:clamp(18px,1.45vw,24px);letter-spacing:-.018em;font-weight:650;line-height:1.38;color:#173b32}
+.caption {gap:6px;font-weight:650;color:var(--grey);font-size:13px;margin:20px 0 6px}
+.caption svg {height:16px;width:16px}
+.answer {font-size:15px;color:#344e47;line-height:1.68;white-space:pre-line;margin:0 0 22px}
+.coach {background:var(--soft);padding:15px 17px 17px;border-radius:11px;margin-top:auto}
+.coach .caption {color:#146147;margin:0 0 6px}
+.coach p {font-size:14.5px;line-height:1.6;color:#25493e;white-space:pre-line}
+.topicTag {padding:4px 9px;max-width:100%;border-radius:5px;font-size:13px;color:var(--teal);background:var(--soft);text-align:left}
+button.topicTag:hover {background:#deefc7}
+.summary {color:#435b52;line-height:1.7;font-size:16px;margin:19px 0;max-width:77ch;white-space:pre-line}
+.other {display:grid;grid-template-columns:minmax(140px,25%) minmax(0,1fr) auto;align-items:center;gap:16px;border-top:1px solid var(--line);padding:15px 0}
+.other strong {font-weight:600;font-size:15px}
+.other .readLink {display:block}
+.other .readLink svg {display:inline-block;vertical-align:middle;margin-left:4px}
+.other small {font-weight:400;font-size:12px;color:var(--grey);display:block;margin-top:3px}
+.other .outline {font-size:13px;padding:8px 10px}
+.quiz {margin-top:25px;border:1px solid var(--line);border-radius:16px;background:#fff;padding:clamp(19px,3vw,42px)}
+.quiz .question {font-size:clamp(20px,2vw,31px);margin:18px 0}
+.quiz textarea {width:100%;display:block;min-height:160px;padding:16px;resize:vertical;border-radius:10px;border:1px solid #c5cec3;background:#fcfdf9;color:#233d35;margin-bottom:8px;font-size:16px;line-height:1.7}
+.quiz small {color:var(--grey)}
+.practiceAction {gap:15px;justify-content:space-between;margin-top:20px;flex-wrap:wrap}
+.practiceAction .inline {gap:8px}
+.tagLine {gap:10px;justify-content:space-between;flex-wrap:wrap;font-size:13px;color:var(--grey)}
+.empty {padding:20px 10px;font-size:14px;color:var(--grey);line-height:1.65}
+.noResults {max-width:580px;margin:14vh auto;text-align:center}
+.noResults .empty {font-size:16px}
+#mobile {display:none}
+dialog {inset:0 0 0 auto;margin:0;background:white;border:0;border-left:1px solid var(--line);width:min(610px,100%);height:100%;max-width:100%;max-height:none;padding:0;color:var(--ink)}
+dialog[open] {display:flex;flex-direction:column}
+dialog::backdrop {background:rgba(10,35,27,.36)}
+#drawerTitle {display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:22px 22px 15px}
+#drawerTitle small {color:var(--grey)}
+#drawerTitle h2 {margin-top:5px;overflow-wrap:anywhere}
+.square {width:38px;height:38px;display:grid;place-items:center;border-radius:9px;flex:none}
+.square:hover {background:var(--soft)}
+#transport {padding:0 22px 14px;border-bottom:1px solid var(--line);font-size:14px;color:var(--grey)}
+audio {width:100%;height:45px;display:block;margin-bottom:9px}
+#drawerTools {display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+#drawerTools .inline {gap:5px}
+#drawerTools button {padding:5px 7px}
+#drawerTools select {font-size:13px;padding:5px 22px 5px 8px}
+#drawerTools #resume {color:var(--teal);font-weight:600}
+#lines {overflow:auto;overflow-anchor:none;scroll-padding:20px 0;padding:6px 22px 35px;overscroll-behavior:contain}
+.segment {display:grid;width:100%;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:start;padding:13px 10px;line-height:1.65;border-bottom:1px solid #e9eee9;overflow-wrap:anywhere;white-space:pre-line}
+.segment time {font-size:13px;color:var(--teal);font-weight:600;line-height:1.9}
+.segment[aria-current=true] {background:#e5f2e5;box-shadow:inset 3px 0 0 var(--teal)}
+.segment:hover {background:#f0f5ee}
+@media(max-width:1150px){
+ #shell {grid-template-columns:78px 258px minmax(0,1fr)}
+ .rail {padding:17px 6px 10px}
+ .rail button {font-size:11px}
+ .browser {padding:19px 15px 0}
+ .choice {padding:12px 8px}
+ .keyline {gap:6px}
+ .sheet {padding:18px}
+ #content {padding:27px 23px 50px}
+ .coach {padding:13px}
+ .answer {font-size:14.5px}
+}
+@media(min-width:821px) and (max-width:1000px){
+ #shell {grid-template-columns:78px 235px minmax(0,1fr)}
+ .pair {grid-template-columns:minmax(0,1fr)}
+ .brand {font-size:23px}
+ #content {padding:22px 20px 48px}
+}
+@media(max-width:820px){
+ #shell {grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}
+ .rail {grid-row:2;flex-direction:row;padding:6px 9px max(6px,env(safe-area-inset-bottom));gap:6px;justify-content:space-evenly}
+ .rail .emblem {display:none}
+ .rail button {gap:3px;padding:7px 2px;border-radius:8px;font-size:11px}
+ .rail svg:not(.emblem) {width:20px;height:20px}
+ #translate {margin-top:0}
+ #directory {position:fixed;z-index:4;inset:0 0 calc(65px + env(safe-area-inset-bottom));background:white;display:none;border:0}
+ #shell.explore #directory {display:flex}
+ #shell.explore main {visibility:hidden}
+ #mobile {display:flex;align-items:center;gap:9px;background:white;font-size:14px;padding:11px 16px;border-bottom:1px solid var(--line)}
+ #mobile .brand {margin:0;font-size:22px;flex:1}
+ #mobile button {display:flex;align-items:center;gap:6px;color:var(--teal);font-size:13px;padding:4px 0}
+ #mobile .smallLogo {color:var(--pine);width:28px;height:28px}
+ #smallClose {display:grid;margin-left:auto}
+ .browser>.inline {justify-content:space-between}
+ #stats {margin-bottom:14px}
+ #paper {scrollbar-gutter:auto}
+ #content {padding:18px 17px 44px}
+ .topline {margin-bottom:18px;padding-bottom:12px}
+ .titleRow {gap:10px;align-items:flex-start}
+ .titleRow h1 {font-size:33px}
+ .titleRow .action {font-size:13px;padding:9px 10px}
+ .pair,.single {margin-top:16px}
+ .sheet {padding:18px;border-radius:14px}
+ .caption {margin-top:16px}
+ .other {grid-template-columns:1fr auto;gap:5px 12px}
+ .other .readLink {grid-area:1/1}
+ .other strong {grid-area:2/1;font-size:14px}
+ .other .outline {grid-area:1/2/3/3}
+ .timeRow {padding:4px 0 10px}
+ .timeRow .swap {font-size:13px}
+}
+@media(min-width:821px){#smallClose {display:none}}
+@media(max-width:650px){
+ .pair {grid-template-columns:minmax(0,1fr);gap:20px}
+ .titleRow {flex-wrap:wrap}
+ .titleRow h1 {font-size:32px}
+ :lang(zh-CN) .titleRow h1 {font-size:28px}
+ .local {font-size:12px}
+ .heroMeta {font-size:13px}
+ .heroMeta svg {width:16px;height:16px}
+ .summary {font-size:15px}
+ #lines {padding:5px 13px 30px}
+ .segment {grid-template-columns:64px minmax(0,1fr);gap:6px;padding:12px 9px}
+ #drawerTitle {padding:18px 16px 13px}
+ #transport {padding:0 16px 12px}
+ .sectionHead {flex-wrap:wrap}
+ .practiceAction {gap:12px}
+ .quiz textarea {min-height:130px}
+}
+</style>
+</head>
+<body>
+<noscript><p class="noscript">Interview Atlas requires JavaScript. Open this page in a browser with JavaScript enabled.</p></noscript>
+<div id="shell">
+  <nav class="rail" id="rail"></nav>
+  <aside id="directory">
+    <div class="browser">
+      <div class="inline"><div class="brand">Interview Atlas</div><button class="square" id="smallClose"></button></div>
+      <div id="stats"></div>
+      <div class="searchBox"><input type="search" maxlength="200" autocomplete="off" id="search" spellcheck="false"><button id="clear"></button></div>
+      <div id="filters"></div>
+      <div id="directoryTitle"></div>
+    </div>
+    <div id="choices"></div>
+  </aside>
+  <main>
+    <div id="mobile"></div>
+    <div id="paper" tabindex="0"><div id="content"></div></div>
+  </main>
+</div>
+<dialog id="drawer" aria-labelledby="record">
+  <div id="drawerTitle"></div>
+  <div id="transport"></div>
+  <div id="lines" tabindex="0"></div>
+</dialog>
+<script type="application/json" id="atlas">__ATLAS_DATA__</script>
+<script>
+'use strict';
+(() => {
+const $=id=>document.getElementById(id);
+const el=(name,cls,...children)=>{
+  const n=document.createElement(name);
+  if(cls)n.className=cls;
+  for(const c of children)if(c!==null&&c!==undefined)n.append(c);
+  return n;
+};
+const text=x=>String(x??'');
+const secs=x=>Number.isFinite(+x)?Math.max(0,+x):0;
+const paths={
+ atlas:'M3 5c4 0 7-2 9-2 3 0 4 2 9 2v14c-5 0-6-2-9-2-2 0-5 2-9 2V5zM3 9c4 0 7-2 9-2 3 0 4 2 9 2M3 13c4 0 7-2 9-2 3 0 4 2 9 2M12 3v14',
+ topics:'M3 5h13v10h-5l-4 4v-4H3zM19 8h2v11h-3v3l-3-3h-2M7 9h5',
+ sessions:'M4 5v14m4-14v14m4-14v14m3-13 5 13',
+ practice:'m4 6 9-3 2 5M9 8h11v13H9zM4 6l3 12m5-6h5m-5 4h3',
+ language:'M2 5h12M8 2v3m3 0C11 10 6 14 3 15m2-7c1 3 3 5 6 7m1 6 5-13 5 13m-8-4h6',
+ mic:'M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4',
+ search:'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+ local:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+ close:'M5 5l14 14M5 19 19 5',
+ right:'m9 5 7 7-7 7', left:'m15 5-7 7 7 7', down:'m5 9 7 7 7-7',
+ transcript:'M5 3h14v18H5zM8 8h8m-8 4h8m-8 4h4',
+ enter:'M6 18 18 6M7 6h11v11', answer:'M5 5h14v11H9l-4 4V5zm4 4h6m-6 3h3',
+ pencil:'M4 20l1-5L17 3l4 4L9 19l-5 1zm10-14 4 4',
+ compare:'M4 8h16l-4-4M20 16H4l4 4',
+ clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M12 6v6l4 3',
+ view:'M2 12q10-16 20 0-10 16-20 0zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0'
+};
+function icon(key,cls=''){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+  if(cls)svg.setAttribute('class',cls);
+  const path=document.createElementNS(svg.namespaceURI,'path');
+  path.setAttribute('d',paths[key]);svg.append(path);return svg;
+}
+function btn(cls,label,action,image){
+  const b=el('button',cls,image?icon(image):null,label);
+  b.type='button';b.onclick=action;return b;
+}
+function named(n,label){n.setAttribute('aria-label',label);n.title=label;return n}
+function dropdown(label,options,value,onChange){
+  const sel=named(el('select'),label);
+  for(const [v,name] of options)sel.add(new Option(name,v));
+  sel.value=value;sel.onchange=()=>onChange(sel.value);
+  return el('label','drop',sel,icon('down'));
+}
+function mediaPath(raw){
+  if(typeof raw!=='string'||!/^02-audio\/[a-z0-9][a-z0-9._-]*\.(m4a|mp3|wav|flac|ogg|opus|aac|webm)$/i.test(raw))return null;
+  if(!['file:','http:','https:'].includes(location.protocol))return null;
+  const u=new URL(raw,location.href);
+  return u.href.startsWith(new URL('./02-audio/',location.href).href)?u.href:null;
+}
+const categories={
+ fundamentals:['Fundamentals','基础知识'],projects:['Projects','项目经历'],
+ coding:['Coding','算法与编码'],scenarios:['Scenarios','场景设计'],behavioral:['Behavioral','行为面试']
+};
+const hasTime=line=>!!(line&&(line.t||line.end));
+const sessions=JSON.parse($('atlas').textContent).sessions.map(s=>{
+  const session={name:text(s.name),id:text(s.id),date:text(s.date),summary:text(s.summary),
+    media:mediaPath(s.audio),lines:s.segments.map((x,index)=>({t:secs(x.start),end:secs(x.end),body:text(x.text),index}))};
+  // Index timed cues separately so plain-text continuations stay in reading order.
+  session.timeline=session.lines.filter(hasTime).sort((x,y)=>x.t-y.t);
+  session.cards=s.cards.map(c=>({session,q:text(c.q),a:text(c.a),note:text(c.note),t:secs(c.t),
+    topic:text(c.topic).trim()||text(c.q),cat:Object.hasOwn(categories,c.category)?c.category:'fundamentals'}));
+  return session;
+});
+const all=sessions.flatMap(s=>s.cards);
+const topics=[...new Set(all.map(c=>c.topic))];
+const drafts=new Map();
+let lang='en',mode=all.length?'topics':'sessions',topic='',cat='',narrow='',selected=sessions[0],quiz=null;
+let terms=[],pattern=null,pair=[],answers=[],related=[],matches=[],groups=[],reveal=false,debounce;
+const T=(en,cn)=>lang==='en'?en:cn;
+const trCategory=k=>T(...categories[k]);
+const count=(n,singular,cn)=>T(n+' '+singular+(n===1?'':'s'),n+' '+cn);
+const questions=n=>count(n,'question','个问题');
+const meetings=n=>count(n,'session','场面试');
+const subject=()=>T('Topics','主题');
+const archive=()=>T('Sessions','场次');
+const bank=()=>T('Question bank','题库');
+const rehearse=()=>T('Practice','复练');
+const fmt=x=>[Math.floor(x/60),Math.floor(x%60)].map(v=>String(v).padStart(2,'0')).join(':');
+const lineLabel=i=>T('Line '+(i+1),'第 '+(i+1)+' 行');
+const linePosition=(s,l)=>l.t||l.end?fmt(l.t):lineLabel(s.lines.indexOf(l));
+function cardLine(c){
+  if(c.line!==undefined)return c.line;
+  const s=c.session, normalize=str=>str.toLowerCase().replace(/[\s.?,!。？！，:：]/gu,'');
+  const q=normalize(c.q), matches=[];
+  if(q)for(const [i,l] of s.lines.entries()){
+    if(Math.floor(l.t)!==Math.floor(c.t))continue;
+    if(normalize(l.body).includes(q))matches.push(i);
+  }
+  const previous=s.cards.slice(0,s.cards.indexOf(c)).filter(p=>p.t===c.t&&p.q===c.q).length;
+  const direct=matches.filter(i=>s.lines[i].t===c.t);
+  c.line=direct[previous]??direct[0]??matches[previous]??matches[0]??-1;
+  return c.line;
+}
+function timedCard(c){
+  if(c.t>0)return true;
+  const i=cardLine(c);
+  return i>=0?hasTime(c.session.lines[i]):c.session.timeline.length>0;
+}
+function cardPosition(c){
+  if(timedCard(c))return fmt(c.t);
+  const line=cardLine(c);
+  return line>=0?lineLabel(line):T('Transcript','转写');
+}
+function date(s){
+  if(!s.date)return T('Undated','未标日期');
+  const when=new Date(s.date+'T00:00:00Z');
+  return Number.isNaN(when.valueOf())?s.date:when.toLocaleDateString(lang==='en'?'en-US':'zh-CN',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
+}
+function marked(name,cls,value){
+  const n=el(name,cls);
+  if(!pattern){n.textContent=value;return n}
+  let start=0;
+  for(const m of value.matchAll(pattern)){
+    n.append(value.slice(start,m.index),el('mark','',m[0]));start=m.index+m[0].length;
+  }
+  n.append(value.slice(start));return n;
+}
+function has(value){const lower=value.toLowerCase();return terms.every(term=>lower.includes(term))}
+const numSessions=cards=>new Set(cards.map(c=>c.session)).size;
+const phone=matchMedia('(max-width:820px)');
+const search=$('search'),choices=$('choices'),page=$('content'),paper=$('paper');
+function panel(isOpen){
+  const open=phone.matches&&isOpen;
+  $('shell').classList.toggle('explore',open);
+  document.querySelector('main').inert=open;
+  if(open)search.focus({preventScroll:true});
+}
+phone.addEventListener('change',()=>panel(false));
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!$('drawer').open)panel(false);
+});
+function chooseMode(next){
+  if(next===mode&&phone.matches){panel(!$('shell').classList.contains('explore'));return}
+  mode=next;narrow='';cat='';reveal=false;quiz=null;
+  if(next==='sessions')selected=null;
+  render();panel(phone.matches);
+}
+function goSession(s){
+  selected=s;mode='sessions';cat=narrow=search.value='';panel(false);render();
+}
+function goTopic(key){
+  topic=key;mode='topics';cat=narrow=search.value='';pair=[];panel(false);render();
+}
+function startPractice(c){
+  mode='practice';narrow=c.topic;quiz=c;cat=search.value='';reveal=false;panel(false);render();
+}
+function reset(){
+  cat=narrow=search.value='';reveal=false;render();
+}
+function chrome(){
+  document.documentElement.lang=lang==='en'?'en':'zh-CN';
+  const rail=$('rail');rail.replaceChildren(icon('atlas','emblem'));
+  for(const [key,label] of [['topics',T('Questions','题库')],['sessions',archive()],['practice',rehearse()]]){
+    const b=btn('',label,()=>chooseMode(key),key);b.setAttribute('aria-pressed',mode===key);rail.append(b);
+  }
+  const language=btn('',T('中文','English'),()=>{lang=lang==='en'?'zh':'en';render(false)},'language');
+  language.id='translate';rail.append(language);
+  $('stats').textContent=T(meetings(sessions.length)+' · '+questions(all.length),meetings(sessions.length)+'，'+questions(all.length));
+  const hint=T('Search all interviews','搜索所有面试');search.placeholder=hint;
+  search.setAttribute('aria-label',hint);
+  named($('clear'),T('Clear search','清空搜索')).hidden=!search.value;
+  named($('smallClose'),T('Close list','收起目录'));
+  $('mobile').replaceChildren(icon('atlas','smallLogo'),el('strong','brand','Interview Atlas'),btn('',T('Browse','目录与搜索'),()=>panel(true),'search'));
+  const filters=$('filters');filters.replaceChildren();
+  if(all.length)filters.append(dropdown(T('Category','分类'),[['',T('All categories','全部分类')],...Object.keys(categories).map(k=>[k,trCategory(k)])],cat,x=>{cat=x;reveal=false;render()}));
+  if(mode!=='topics'&&topics.length)filters.append(dropdown(subject(),[['',T('All topics','全部主题')],...topics.map(t=>[t,t])],narrow,x=>{narrow=x;reveal=false;render()}));
+}
+function filters(){
+  terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  pattern=terms.length?new RegExp(terms.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).sort((a,b)=>b.length-a.length).join('|'),'giu'):null;
+  answers=all.filter(c=>(!cat||cat===c.cat)&&(!narrow||narrow===c.topic)&&(!terms.length||has([c.q,c.a,c.topic,c.note,c.session.name,c.session.date,...categories[c.cat]].join(' '))));
+  const map=new Map(),seen=new Set();
+  for(const c of answers){
+    if(!map.has(c.topic))map.set(c.topic,[]);
+    map.get(c.topic).push(c);seen.add(c.session);
+  }
+  groups=Array.from(map,([topic,cards])=>({topic,cards,n:numSessions(cards)})).sort((x,y)=>y.n-x.n||y.cards.length-x.cards.length);
+  related=[];
+  if(terms.length){
+    for(const s of sessions){
+      const lines=s.lines.filter(l=>has(l.body));
+      if(lines.length)related.push({s,lines});
+    }
+  }
+  matches=sessions.filter(s=>seen.has(s)||(!cat&&!narrow&&(!terms.length||has(s.name+' '+s.date+' '+s.summary)||related.some(x=>x.s===s))));
+  if(!matches.includes(selected))selected=matches[0];
+  if(!answers.includes(quiz)){quiz=answers[0];reveal=false}
+  if(!map.has(topic))topic=groups[0]?.topic??'';
+  const cards=map.get(topic)??[];
+  if(pair.length!==Math.min(cards.length,2)||pair.some(c=>!cards.includes(c)))pair=cards.length<=1?cards.slice():[cards[0],cards.at(-1)];
+}
+function row(label,sub,active,action,n){
+  const b=btn('choice'+(active?' active':''),'',action);
+  b.append(el('div','copy',marked('strong','',label),el('small','',sub)));
+  if(n!==undefined)b.append(el('span','count',icon('answer'),String(n)));
+  else b.append(icon('right','chevron'));
+  if(active)b.setAttribute('aria-current','true');
+  choices.append(b);
+}
+function directory(){
+  const total=mode==='topics'?groups.length:mode==='sessions'?matches.length:answers.length;
+  const ttl=mode==='topics'?subject():mode==='sessions'?archive():T('Practice queue','复练列表');
+  const heading=$('directoryTitle');heading.replaceChildren(ttl,el('span','quantity',String(total)));
+  if(terms.length||cat||narrow){const b=btn('',T('Reset','重置'),reset);b.id='reset';heading.append(b)}
+  const old=choices.scrollTop;
+  choices.replaceChildren();
+  if(mode==='topics')for(const g of groups){
+    row(g.topic,trCategory(g.cards[0].cat)+' · '+meetings(g.n),topic===g.topic,()=>{topic=g.topic;pair=[];panel(false);render()},g.cards.length);
+  }
+  if(mode==='sessions')for(const s of matches){
+    row(s.name,date(s)+' · '+questions(s.cards.length),s===selected,()=>{selected=s;panel(false);render()});
+  }
+  if(mode==='practice')for(const c of answers){
+    row(c.q,c.session.name,c===quiz,()=>{quiz=c;reveal=false;panel(false);render()});
+  }
+  if(!total&&!related.length)choices.append(el('p','empty',T('No matches. Try another search or clear the filters.','没有匹配项。换个关键词，或清除筛选。')));
+  if(related.length){
+    choices.append(el('div','sectionLabel',T('Transcript matches','转写命中')));
+    for(const {s,lines} of related)row(s.name,linePosition(s,lines[0])+' · '+T(lines.length+(lines.length===1?' match':' matches'),lines.length+' 处匹配'),false,()=>{panel(false);openRecord(s,lines[0].t,false,s.lines.indexOf(lines[0]))});
+  }
+  choices.scrollTop=old;
+  const active=choices.querySelector('.active');
+  if(active&&active.offsetParent&&document.activeElement!==search){
+    const diff=active.getBoundingClientRect().top-choices.getBoundingClientRect().top;
+    if(diff<0||diff+active.offsetHeight>choices.clientHeight)choices.scrollTop+=diff-12;
+  }
+}
+function strip(title){
+  const crumb=el('div','inline crumb',icon(mode),title);
+  if(mode==='topics'&&pair.length)crumb.append(icon('right','sep'),trCategory(pair[0].cat));
+  page.append(el('div','topline',crumb,el('span','inline local',icon('local'),T('Local only','仅限本机'))));
+}
+function intro(title,detail,control){
+  page.append(el('div','titleRow',marked('h1','',title),control),detail);
+}
+function jump(c){
+  const s=c.session,play=!!s.media&&timedCard(c),label=cardPosition(c);
+  return named(btn('jump',label,()=>openRecord(s,c.t,play,cardLine(c)),play?'mic':'transcript'),
+    T(play?'Play from ':'Read transcript at ',play?'回听原声 ':'查看转写 ')+label);
+}
+function sourceName(c){
+  const b=btn('readLink','',()=>goSession(c.session));
+  b.append(marked('span','',c.session.name),icon('enter'));return b;
+}
+function response(c){
+  const box=el('div','body');
+  box.append(el('div','caption',icon('answer'),T('Your answer','当时回答')),
+    marked('p','answer',c.a||T('No answer recorded.','没有记录回答。')));
+  const note=c.note?el('div','coach',el('div','caption',icon('pencil'),T('Next time','下次怎么答')),marked('p','',c.note)):null;
+  return [box,note];
+}
+function sheet(c,byTopic){
+  const ref=byTopic?sourceName(c):btn('topicTag',c.topic,()=>goTopic(c.topic));
+  const d=el('article','sheet',el('div','keyline',ref,jump(c)),marked('h3','question',c.q),...response(c));
+  if(!byTopic)d.append(el('div','caption',btn('readLink',rehearse(),()=>startPractice(c),'practice')));
+  return d;
+}
+function changePair(c,at){
+  const other=pair.indexOf(c);
+  if(other>=0)pair[other]=pair[at];
+  pair[at]=c;render();
+}
+function compare(){
+  const cards=groups.find(g=>g.topic===topic).cards;
+  const countLabel=questions(cards.length)+T(numSessions(cards)>1?' across ':' in ','，来自 ')+meetings(numSessions(cards));
+  intro(topic,el('div','heroMeta',icon(pair.length>1?'compare':'answer'),countLabel),btn('action',T('Practice topic','复练本题'),()=>startPractice(cards[0]),'practice'));
+  const sheets=el('div',pair.length>1?'pair':'single');
+  pair.forEach((c,i)=>{
+    const dateTag=el('div','timeRow',el('span','datePoint'),date(c.session));
+    if(cards.length>2){
+      const chooser=named(el('select'),T('Choose an answer','选择回答'));
+      cards.forEach((item,j)=>chooser.add(new Option(item.session.name+' · '+cardPosition(item)+' · '+item.q,String(j))));
+      chooser.value=String(cards.indexOf(c));chooser.onchange=()=>changePair(cards[+chooser.value],i);
+      dateTag.append(el('label','swap',T('Change','换一场'),icon('down'),chooser));
+    }
+    sheets.append(el('div','source',dateTag,sheet(c,true)));
+  });
+  page.append(sheets);
+  if(cards.length>2){
+    page.append(el('div','sectionHead',el('strong','',T('More on this topic','同题其他问答'))));
+    for(const c of cards)if(!pair.includes(c)){
+      const link=sourceName(c);
+      link.append(el('small','',date(c.session)+' · '+cardPosition(c)));
+      page.append(el('div','other',link,marked('strong','',c.q),btn('outline',T('Compare','对照'),()=>changePair(c,0),'compare')));
+    }
+  }
+}
+function sessionDetail(){
+  const s=selected,filtered=answers.filter(c=>c.session===s);
+  const hits=related.find(x=>x.s===s)?.lines??[];
+  intro(s.name,el('div','heroMeta',icon('clock'),date(s)+' · '+questions(s.cards.length)),btn('action',T('Transcript','查看转写'),()=>openRecord(s,hits[0]?.t??0,false,s.lines.indexOf(hits[0])),'transcript'));
+  if(s.summary)page.append(marked('p','summary',s.summary));
+  if(hits.length)previews(s,hits);
+  if(filtered.length){
+    const cards=el('div','single');
+    filtered.forEach(c=>cards.append(sheet(c,false)));page.append(cards);
+  }else if(!s.cards.length&&!hits.length&&s.lines.length){
+    page.append(el('div','sectionHead',el('strong','',T('Transcript','转写原文'))));
+    for(const seg of s.lines.slice(0,12))page.append(lineRow(seg,()=>openRecord(s,seg.t,!!s.media&&hasTime(seg),seg.index),seg.index));
+    if(s.lines.length>12)page.append(btn('readLink',T('Full transcript','全部转写'),()=>openRecord(s,0,false),'enter'));
+  }else if(!hits.length&&!s.lines.length&&!s.summary)page.append(el('p','empty',T('There is no text in this session yet.','本场还没有文字记录。')));
+}
+function previews(s,hits){
+  const open=btn('readLink',s.name,()=>goSession(s),'sessions');
+  page.append(el('div','sectionHead',open,el('small','',T('Transcript excerpts','转写片段'))));
+  for(const seg of hits.slice(0,3))page.append(lineRow(seg,()=>openRecord(s,seg.t,!!s.media&&hasTime(seg),seg.index),seg.index));
+  if(hits.length>3)page.append(btn('readLink',T('See every match','查看全部命中'),()=>openRecord(s,hits[0].t,false,s.lines.indexOf(hits[0])),'enter'));
+}
+function practice(){
+  const i=answers.indexOf(quiz),c=quiz;
+  const detail=el('div','heroMeta',icon('practice'),T('Question '+(i+1)+' of '+answers.length,'第 '+(i+1)+' 题，共 '+answers.length+' 题'));
+  intro(c.topic,detail,btn('outline',T('View topic','回到题库'),()=>goTopic(c.topic),'topics'));
+  const box=el('section','quiz',el('div','tagLine',el('span','topicTag',trCategory(c.cat)),c.session.name),
+    marked('h3','question',c.q));
+  const pad=named(el('textarea'),T('Practice answer','练习回答'));
+  pad.spellcheck=false;pad.autocomplete='off';
+  pad.placeholder=T('Try answering before you look back…','先写下这次会怎么答，再看原回答…');
+  pad.value=drafts.get(c)||'';pad.oninput=()=>drafts.set(c,pad.value);
+  box.append(pad,el('small','',T('Drafts stay in this tab until you reload or close it.','草稿只在当前页面保留，刷新或关闭后清空。')));
+  const flip=btn('action',reveal?T('Hide answer','收起回答'):T('Reveal answer','对照原回答'),()=>{reveal=!reveal;draw(false);$('reveal').focus()},'view');
+  flip.id='reveal';
+  const steps=el('div','inline');
+  for(const [delta,label,key] of [[-1,T('Previous','上一题'),'left'],[1,T('Next','下一题'),'right']]){
+    const b=named(btn('outline','',()=>{quiz=answers[i+delta];reveal=false;render()},key),label);
+    b.disabled=!answers[i+delta];steps.append(b);
+  }
+  box.append(el('div','practiceAction',flip,steps));
+  if(reveal)box.append(el('div','sectionHead',sourceName(c),jump(c)),...response(c));
+  page.append(box);
+}
+function draw(top=true){
+  page.replaceChildren();
+  strip(mode==='topics'?bank():mode==='sessions'?archive():rehearse());
+  if(mode==='topics'&&pair.length)compare();
+  else if(mode==='sessions'&&selected)sessionDetail();
+  else if(mode==='practice'&&quiz)practice();
+  else if(related.length){
+    page.append(el('h1','',T('Transcript matches','转写命中')));
+    related.forEach(({s,lines})=>previews(s,lines));
+  }else{
+    const empty=el('div','noResults',el('h2','',sessions.length?T('No matching questions','没有符合条件的题目'):T('Your atlas is empty','还没有面试记录')));
+    if(terms.length||cat||narrow)empty.append(el('p','empty',T('Try a shorter search or clear your filters.','换个简短的关键词或清空筛选。')),btn('outline',T('Clear filters','清除筛选'),reset));
+    else if(sessions.length)empty.append(el('p','empty',T('You can still browse and search the original transcripts.','可以先阅读和搜索原始转写。')),btn('outline',archive(),()=>goSession(sessions[0])));
+    page.append(empty);
+  }
+  if(top)paper.scrollTop=0;
+}
+function render(top=true){
+  clearTimeout(debounce);filters();chrome();directory();draw(top);
+}
+function lineRow(seg,fn,index){
+  return elButton(fn,el('time','',seg.t||seg.end?fmt(seg.t):lineLabel(index)),marked('span','',seg.body));
+}
+function elButton(fn,...parts){
+  const b=el('button','segment',...parts);b.onclick=fn;return b;
+}
+const drawer=$('drawer'),transport=$('transport'),lines=$('lines');
+let player=null;
+function release(){
+  const a=player;player=null;
+  if(a){a.pause();a.removeAttribute('src');a.load()}
+}
+function openRecord(s,t,autoplay,target=-1){
+  release();const media=s.media;
+  const h=el('h2','',s.name);h.id='record';
+  const close=named(btn('square','',()=>drawer.close(),'close'),T('Close','关闭'));
+  $('drawerTitle').replaceChildren(el('div','',el('small','',T('Transcript','转写原文')+' · '+date(s)),h),close);
+  transport.replaceChildren();lines.replaceChildren();
+  lines.setAttribute('aria-label',T('Transcript','转写原文'));
+  const frag=document.createDocumentFragment();
+  const rows=s.lines.map((x,i)=>{
+    const row=lineRow(x,()=>hasTime(x)?seek(x.t,true,i):highlight(0,true,i),i);frag.append(row);return row;
+  });
+  if(!rows.length)frag.append(el('p','empty',T('No transcript for this session.','本场暂无转写。')));
+  lines.append(frag);
+  let active=-1,waiting=null,follow=true;
+  const audio=el('audio');
+  const resume=btn('',T('Follow audio','跟随播放'),()=>{follow=true;resume.hidden=true;highlight(audio.currentTime,true)});
+  resume.id='resume';resume.hidden=true;
+  function highlight(pos,force=false,index=-1){
+    if(!s.lines.length)return;
+    let i=index;
+    if(i<0){
+      const cues=s.timeline;
+      if(!cues.length)return;
+      let lo=0,hi=cues.length;
+      while(lo<hi){const m=(lo+hi)>>1;if(cues[m].t<=pos+.02)lo=m+1;else hi=m}
+      const last=cues[Math.max(0,lo-1)],next=cues[lo];
+      i=next&&pos>=last.end&&next.t-pos<pos-last.end?next.index:last.index;
+      if(hasTime(s.lines[active])&&s.lines[active].t===s.lines[i].t)i=active;
+    }
+    if(active===i&&!force)return;
+    rows[active]?.removeAttribute('aria-current');active=i;
+    const row=rows[i];row.setAttribute('aria-current','true');
+    if(!follow&&!force)return;
+    const offset=row.getBoundingClientRect().top-lines.getBoundingClientRect().top;
+    if(force||offset<0||offset+row.offsetHeight>lines.clientHeight)lines.scrollTop+=offset-lines.clientHeight*.3;
+  }
+  function seek(pos,play,index=-1){
+    if(player===audio){
+      if(audio.readyState>=1){waiting=null;audio.currentTime=Math.min(pos,audio.duration||pos)}
+      else waiting=pos;
+      if(play)audio.play().catch(()=>{});
+    }
+    highlight(pos,true,index);
+  }
+  const help=el('div','',T('Text only. Select a line to mark a passage.','本场只有文字，点击一行即可标记片段。'));
+  if(media){
+    player=audio;audio.controls=true;audio.preload='metadata';audio.src=media;
+    const speed=dropdown(T('Speed','倍速'),[.75,1,1.25,1.5,1.75,2].map(x=>[String(x),x+'×']),'1',v=>audio.playbackRate=+v);
+    const tools=el('div','',el('div','inline',btn('light','−10s',()=>seek(Math.max(0,audio.currentTime-10),false)),btn('light','+10s',()=>seek(audio.currentTime+10,false)),speed),resume);
+    tools.id='drawerTools';transport.append(audio,tools);
+    audio.onloadedmetadata=()=>{if(audio===player&&waiting!==null)seek(waiting,false)};
+    audio.ontimeupdate=()=>{if(audio===player&&waiting===null&&!audio.paused)highlight(audio.currentTime)};
+    audio.onseeked=()=>{if(audio===player&&waiting===null)highlight(audio.currentTime)};
+    audio.onerror=()=>{if(audio===player){help.textContent=T('Audio unavailable. You can still read the transcript.','音频不可用，仍可阅读转写。');transport.replaceChildren(help);release()}};
+  }else transport.append(help);
+  lines.onwheel=lines.ontouchmove=()=>{if(player===audio&&s.timeline.length){follow=false;resume.hidden=false}};
+  if(!drawer.open)drawer.showModal();
+  close.focus();lines.scrollTop=0;
+  if(target>=0&&!hasTime(s.lines[target]))highlight(t,true,target);
+  else seek(t,autoplay,target);
+}
+drawer.onclose=()=>{if(!drawer.open)release()};
+drawer.onclick=e=>{if(e.target===drawer&&e.clientX<drawer.getBoundingClientRect().left)drawer.close()};
+function deep(){
+  const params=new URLSearchParams(location.hash.slice(1));
+  const id=params.get('id'),session=sessions.find(s=>s.id===id);
+  if(!session)return false;
+  goSession(session);
+  const c=params.has('card')?session.cards[params.get('card')]:null;
+  if(c&&Number.isFinite(c.t)&&c.session===session)openRecord(session,c.t,false,cardLine(c));
+  else if(params.has('t')){
+    const t=secs(params.get('t'));
+    openRecord(session,t,false,session.lines.findIndex(l=>l.t===t));
+  }
+  return true;
+}
+$('search').before(icon('search'));
+$('clear').append(icon('close'));
+$('clear').onclick=()=>{search.value='';render();search.focus()};
+$('smallClose').append(icon('close'));$('smallClose').onclick=()=>panel(false);
+search.addEventListener('input',()=>{clearTimeout(debounce);debounce=setTimeout(()=>{reveal=false;render()},140)});
+search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){render();panel(false)}};
+window.addEventListener('hashchange',()=>{if(drawer.open)drawer.close();deep()});
+if(!deep())render();
+})();
+</script>
+</body>
+</html>

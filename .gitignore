@@ -1,0 +1,23 @@
+# Only source files, reviewed fixtures and the public preview belong here.
+*
+!*/
+!/.gitignore
+!/.gitattributes
+!/LICENSE
+!/README.md
+!/README.zh-CN.md
+!/CONTRIBUTING.md
+!/pyproject.toml
+!/interview_atlas/*.py
+!/interview_atlas/app.html
+!/docs/*.md
+!/docs/demo.png
+!/tests/test_*.py
+!/examples/sample.srt
+!/examples/sample.review.json
+!/.github/workflows/tests.yml
+.venv/
+build/
+dist/
+__pycache__/
+*.egg-info/
