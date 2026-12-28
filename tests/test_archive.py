@@ -1,5 +1,6 @@
 """Black-box checks of the CLI, private output boundaries and portable links."""
 
+import html
 import io
 import json
 import re
@@ -91,6 +92,35 @@ class Archive(unittest.TestCase):
         bank = (self.out / path).read_text(encoding="utf-8")
         self.assertIn("&t=1&card=1", bank)
         self.assertEqual(bank, (new / path).read_text(encoding="utf-8"))
+
+    def test_multiline_fields_and_fractional_cues_survive_disk_exports(self):
+        (self.src / "sample.txt").write_text("[00:00–00:06] Example", encoding="utf-8")
+        row = dict(q="Review this code\n    if ready:", a="First line\n\n- next\n    if x < 4:\n"
+                   "        send(items[0])\n\treturn\n</pre><img src=x> [link](file:fake)",
+                   note="Check the output\n\n1. Repeat\n2. Confirm", topic="Debug", category="coding",
+                   t=0.75001234567)
+        (self.src / "sample.review.json").write_text(json.dumps(dict(cards=[row])), encoding="utf-8")
+        self.generate()
+        uid = self.data()[0]["id"]
+        for name in ("05-question-bank/coding.md", "分类题库.md", f"04-reviews/{uid}.md"):
+            body = (self.out / name).read_text(encoding="utf-8")
+            blocks = re.findall(r"<pre>(.*?)</pre>", body, re.S)
+            self.assertEqual(list(map(html.unescape, blocks)), [row[k] for k in ("q", "a", "note")])
+            self.assertNotIn("<img", body)
+            self.assertNotIn("](file:fake)", body)
+        for doc in self.out.rglob("*.md"):
+            for t in re.findall(r"&t=([^&]+)&card=0\)", doc.read_text(encoding="utf-8")):
+                self.assertEqual(t, str(row["t"]), doc)
+
+    def test_standalone_indexes_fall_back_to_the_reader(self):
+        self.cli("demo", "-o", self.out)
+        for name in ("分类题库", "面试知识库", "我的面试档案"):
+            body = (self.out / f"{name}.md").read_text(encoding="utf-8")
+            self.assertIn("](index.html#bank)", body)
+            self.assertNotIn("](面试检索与回听.html)", body)
+            self.assertNotIn("06-analysis/original/", body)
+            if name != "分类题库":
+                self.assertIn("](index.html#overview)", body)
 
     def test_no_guessed_speakers_or_embedded_code(self):
         attack = "</script><img src=x onerror=alert(1)>"

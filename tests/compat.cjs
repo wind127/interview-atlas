@@ -34,13 +34,26 @@ async function main() {
   write("old/面试检索与回听.html","Local page");
   const panels=Array.from("ABCDE",id=>'<section id="panel-'+id+'" class="am-panel"><h2>Part '+id+
     '</h2><p>Capacity &amp; admission</p><ul><li><a href="player.html#id=07&amp;t=2.5">Listen</a></li></ul></section>');
+  // Optional parts of the legacy template. Do not copy executable SVG or old scripts.
+  const widgets='<p>Cost <math data-am-tex="$x^2$"><mi>x</mi><mn>2</mn></math></p>'+
+    '<pre><code><span class="am-ln">one</span><span class="am-ln">  two</span></code></pre>'+
+    '<div class="am-diagram"><svg viewBox="0 0 60 30" onload="throw Error(1)">'+
+    '<image href="https://example.invalid/image"/><rect width="30" height="10" fill="red"/>'+
+    '<text x="1" y="8">Count</text></svg></div>'+
+    '<div class="am-math-block" data-am-tex="$$z$$"><math><mi>z</mi></math></div>'+
+    '<fieldset class="am-ask"><legend>Pick a gate <span data-am-tex="$x$"><math><mi>x</mi></math></span></legend>'+
+    '<label><input type="radio" value="A" checked data-suggested>Blue</label>'+
+    '<label><input type="radio" value="B">Green</label></fieldset>'+
+    '<fieldset class="am-ask"><legend>Extras</legend><label><input type="checkbox" value="X">Mint</label></fieldset>';
+  panels[0]=panels[0].replace("</section>",()=>widgets+"</section>");
   write("old/面试复练概览.html",'<button data-am="reply"></button><button data-am="remark"></button>'+
     panels.join("")+'<textarea id="am-source">Local source</textarea>');
   execFileSync(process.env.PYTHON||"python",["-m","interview_atlas","migrate",to("old"),"-o",to("new")]);
   const browser=await chromium.launch({headless:true,executablePath:process.env.ATLAS_BROWSER||undefined,
     args:["--disable-background-networking","--disable-sync","--mute-audio"]});
   try {
-    const p=await browser.newPage({acceptDownloads:true}), errors=[];
+    const context=await browser.newContext({acceptDownloads:true,offline:true});
+    const p=await context.newPage(), errors=[];
     await p.route(/^https?:/,r=>{errors.push("remote request");return r.abort()});
     p.on("pageerror",e=>errors.push(e.message));
     p.setDefaultTimeout(6500);
@@ -58,7 +71,8 @@ async function main() {
     assert.equal(meta.timestamps,1);
     assert.equal(meta.overview.panels.length,5);
     assert.equal(meta.overview.source,"Local source");
-    assert.deepEqual(meta.overview.panels[0].legacyKeys,["A|p|Capacity & admission","A|li|Listen"]);
+    assert.deepEqual(meta.overview.panels[0].legacyKeys,["A|p|Capacity & admission","A|li|Listen",
+      "A|p|Cost $x^2$","A|pre|one two","A|div|$$z$$"]);
     const review=p.locator("#reader");
     await review.waitFor({state:"visible"});
     assert.equal(await review.locator("a.readLink").count(),6);
@@ -168,9 +182,13 @@ async function main() {
     await p.goto(url("new/transfer-notes.html"));
     const bookmark=await p.locator("#tool").getAttribute("href");
     assert(bookmark.startsWith("javascript:"));
-    await p.goto(url("old/面试复练概览.html"));
+    // Exercise the bookmark in an inert fixture. The old diagram contains a
+    // sentinel event handler which must never run in the migrated reader.
+    write("bookmark/面试复练概览.html",'<button data-am="reply"></button>'+
+      '<button data-am="remark"></button><section class="am-panel" id="panel-A"></section>');
+    await p.goto(url("bookmark/面试复练概览.html"));
     await p.evaluate(()=>{
-      localStorage.setItem("am-reply:"+location.pathname,JSON.stringify({comments:{A:"Intent"}}));
+      localStorage.setItem("am-reply:"+location.pathname,JSON.stringify({comments:{A:"Intent"},asks:{"Pick a gate $x$":{picked:["B"],touched:true}}}));
       localStorage.setItem("am-remark:"+location.pathname,JSON.stringify([{key:"A|p|Capacity & admission",kind:"keep",note:"Precise"}]));
     });
     const saved=p.waitForEvent("download",{timeout:6500});
@@ -182,11 +200,80 @@ async function main() {
     const notes=JSON.parse(fs.readFileSync(to("notes.json"),"utf8"));
     assert.equal(notes.marks[0].kind,"keep");
     assert.equal(notes.comments.A,"Intent");
+    assert.deepEqual(notes.asks["Pick a gate $x$"].picked,["B"]);
     await p.goto(url("new/面试复练概览.html"));
     await p.waitForURL(url("new/index.html")+"#overview");
     await p.locator(".ov input[type=file]").setInputFiles(to("notes.json"));
     await p.locator("#confirm").getByRole("button",{name:/导入|Import/}).click();
     await p.locator(".ovNote").filter({hasText:"Precise"}).first().waitFor();
+    const option=value=>p.locator('.ovChoices:visible input[value="'+value+'"]').first();
+    await option("B").waitFor();
+    assert(await option("B").isChecked());
+    const article=p.locator(".ov article:visible").first();
+    assert((await article.textContent()).includes("Cost $x^2$"));
+    await p.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:t=>window.copied=t}}));
+    await article.locator(".ovCopyCode").click();
+    assert.equal(await p.evaluate(()=>window.copied),"one\n  two");
+    const svg=article.locator(".ovGraph svg");
+    assert.equal(await svg.getAttribute("viewBox"),"0 0 60 30");
+    assert.equal(await svg.locator("rect").count(),1);
+    assert.equal(await svg.locator("image").count(),0);
+    assert.equal(await svg.getAttribute("onload"),null);
+    await article.locator(".ovGraph button").click();
+    const zoom=p.locator(".ovZoom .ovStage svg");
+    await p.locator(".ovZoom").getByRole("button",{name:"放大",exact:true}).click();
+    assert((await zoom.evaluate(n=>n.style.transform)).includes("scale(1.25)"));
+    const box=await p.locator(".ovStage").boundingBox();
+    await p.mouse.move(box.x+50,box.y+40);
+    await p.mouse.down();await p.mouse.move(box.x+80,box.y+50);await p.mouse.up();
+    assert((await zoom.evaluate(n=>n.style.transform)).includes("30px"));
+    await p.locator(".ovStage").dblclick();
+    assert((await zoom.evaluate(n=>n.style.transform)).includes("scale(1)"));
+    await p.keyboard.press("Escape");
+    await zoom.waitFor({state:"hidden"});
+    const second=await p.context().newPage();
+    await second.goto(url("new/index.html")+"#overview");
+    await second.locator('.ovChoices:visible input[value="X"]').first().waitFor();
+    await option("A").check();
+    await second.locator('.ovChoices:visible input[value="X"]').first().check();
+    await second.close();
+    await p.reload();
+    assert(await option("X").isChecked());
+    assert(await option("A").isChecked());
+    await p.getByRole("button",{name:/汇总批注/}).click();
+    const response=p.locator("#reader textarea");
+    assert((await response.inputValue()).includes("Pick a gate $x$"));
+    await p.locator("#reader select").selectOption("alternate");
+    assert((await response.inputValue()).includes("**A**"));
+    assert((await response.inputValue()).includes("已确认"));
+    await p.keyboard.press("Escape");
+    const done=p.waitForEvent("download");
+    await p.getByRole("button",{name:/导出批注/}).click();
+    const checkpoint=JSON.parse(fs.readFileSync(await (await done).path(),"utf8"));
+    assert.deepEqual(Object.values(checkpoint.asks),[{picked:["A"],touched:true},{picked:["X"],touched:true}]);
+    await option("B").check();
+    await p.locator(".ov input[type=file]").setInputFiles(await (await done).path());
+    await p.locator("#confirm").getByRole("button",{name:/导入|Import/}).click();
+    await p.waitForFunction(()=>[...document.querySelectorAll('.ovChoices input[value="A"]')].some(n=>n.checked&&!n.disabled));
+    // Changing one choice in the next edition must not block unrelated notes.
+    const custom=fs.readFileSync(to("new/index.html"),"utf8").replace(/"title":\s*"Extras"/, '"title":"Revised options"');
+    assert(custom.includes('"title":"Revised options"'));
+    write("new/changed.html",custom);
+    await p.goto(url("new/changed.html")+"#overview");
+    await p.locator(".ov input[type=file]").setInputFiles(await (await done).path());
+    await p.locator("#confirm").getByText(/未匹配的答案/).waitFor();
+    await p.locator("#confirm").getByRole("button",{name:/导入|Import/}).click();
+    assert(await option("A").isChecked());
+    assert(!await option("X").isChecked());
+    await p.locator(".ovNote").filter({hasText:"Precise"}).first().waitFor();
+    const offline=await browser.newPage({javaScriptEnabled:false,offline:true});
+    await offline.goto(url("new/index.html"));
+    const board=offline.locator(".staticBoard");
+    assert.equal(await board.locator("fieldset").count(),2);
+    assert.equal(await board.locator("svg rect").count(),1);
+    assert.equal(await board.locator("pre code").textContent(),"one\n  two");
+    assert((await board.innerText()).includes("$$z$$"));
+    await offline.close();
     assert.deepEqual(errors,[]);
     console.log("Migrated file and report links, old bookmarks and original annotation transfer passed.");
   } finally {await browser.close()}

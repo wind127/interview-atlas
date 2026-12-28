@@ -14,13 +14,13 @@ async function check(){
   fs.writeFileSync(file("in/synthetic.txt"),"Q: Why?\nA: To measure the sample.");
   execFileSync(process.env.PYTHON || "python",["-m","interview_atlas","build",file("in"),"-o",file("out")]);
   const html=fs.readFileSync(file("out/index.html"),"utf8");
-  const source=(name,revision="a",quote="One")=>{
+  const source=(name,revision="a",quote="One",order="ABCDE",sameTitle=false)=>{
     fs.writeFileSync(file(name),html.replace(/(<script type="application\/json" id="atlas">)(.*?)(<\/script>)/s,
       (_,before,json,after)=>{
         const data=JSON.parse(json);
         data.sessions[0].revision=revision.repeat(64);
         data.sessions[0].name="Source "+revision;
-        data.legacy={overview:{panels:Array.from("ABCDE",id=>({id,title:"Panel "+id,text:quote+" "+id}))}};
+        data.legacy={overview:{panels:Array.from(order,id=>({id,title:sameTitle?"Shared":"Panel "+id,text:quote+" "+id}))}};
         return before+JSON.stringify(data).replace(/</g,"\\u003c")+after;
       }));
   };
@@ -57,7 +57,15 @@ async function check(){
         await click("Import","#confirm");
         await p.locator(".ov[aria-busy=true]").waitFor({state:"detached"});
       };
-      return {p,open,add,click,edit,input,save,discard,download,upload,list,
+      const replies=async()=>{
+        await p.locator(".ovBar>.ovPrimary").click();
+        const normal=await p.inputValue("#reader textarea");
+        await p.selectOption("#reader select","alternate");
+        const classic=await p.inputValue("#reader textarea");
+        await p.keyboard.press("Escape");
+        return {normal,classic};
+      };
+      return {p,open,add,click,edit,input,save,discard,download,upload,list,replies,
         preview:p.locator("#confirm[open] .confirmText"),confirm};
     };
     const a=await tab(),b=await tab();
@@ -217,6 +225,49 @@ async function check(){
         assert.deepEqual(await b.list(),[choice==="local"?"First":"Second"]);
       }
     });
+    await run("stable original panel identity, missing IDs and manual recovery",async()=>{
+      source("reordered.html");
+      await a.open("reordered.html");
+      await a.add("From A");
+      const first=await a.download();
+      assert.equal(first.notes[0].panelId,"A");
+      // Both on-disk replacement and file import must ignore the old ordinal.
+      source("reordered.html","a","One","CBADE",true);
+      await a.open("reordered.html");
+      assert.match((await a.replies()).classic,/A · Shared.*From A/s);
+      assert.equal(await a.p.locator(".ovBody").nth(2).locator(".ovNote").count(),1);
+      for(const order of ["CBADE","XCBADE","ACE"]){
+        const name="inserted-"+order+".html";
+        source(name,"a","One",order,true);
+        await b.open(name);await b.upload(first);await b.confirm();
+        const second=await b.download();
+        assert.equal(second.notes[0].panel,order.indexOf("A"));
+        assert.match((await b.replies()).classic,/A · Shared.*From A/s);
+        await b.upload(first);assert.match(await b.preview.innerText(),/Add 0 /);await b.confirm();
+      }
+      const old={...first,notes:first.notes.map(({panelId,...n})=>n)};
+      for(const [order,backup] of [["CBADE",old],["CDE",first],["ACAA",first]]){
+        const name="uncertain-"+order+".html";
+        source(name,"a","One",order,true);
+        await b.open(name);await b.upload(backup);
+        assert.match(await b.preview.innerText(),/matching panel ID/);
+        await b.confirm();await b.open(name);
+        assert.equal(await b.p.locator(".ovAside .ovNote").count(),0);
+        assert.match(await b.p.locator(".ovUnmatched").innerText(),/From A/);
+        const {normal,classic}=await b.replies();
+        assert.match(normal,/Unmatched notes.*From A/s);
+        assert.doesNotMatch(classic,/From A/);
+        await b.click("Attach");await b.p.selectOption("#editor select","0");
+        await b.click("Attach","#editor");await b.p.locator("#editor").waitFor({state:"hidden"});
+        const attached=await b.download();
+        assert.equal(attached.notes[0].panelId,"C");
+        for(const copy of [backup,attached]){
+          await b.upload(copy);assert.match(await b.preview.innerText(),/Add 0 /);await b.confirm();
+          assert.deepEqual(await b.list(),["From A"]);
+          assert.match((await b.replies()).classic,/C · Shared.*From A/s);
+        }
+      }
+    });
     await run("native quote reattachment",async()=>{
       source("marks.html");
       await a.open("marks.html");
@@ -228,6 +279,9 @@ async function check(){
       source("changed.html","a","Two");
       await b.open("changed.html");
       await b.upload(v1);await b.confirm();
+      const replies=await b.replies();
+      assert.match(replies.normal,/Unmatched notes.*One A.*Remember/s);
+      assert.doesNotMatch(replies.classic,/Remember|One A/);
       await b.click("Attach");await b.p.selectOption("#editor select","1");await b.click("Attach","#editor");
       await b.p.locator("#editor").waitFor({state:"hidden"});
       await b.open("changed.html");
@@ -236,8 +290,17 @@ async function check(){
       assert.equal(v2.notes.length,1);
       assert.equal(v2.notes[0].id,v1.notes[0].id);
       assert.equal(v2.notes[0].quote,"Two B");
-      await b.upload(v2);await b.confirm();
-      assert.deepEqual(await b.list(),["Remember"]);
+      for(const backup of [v1,v2]){
+        await b.upload(backup);assert.match(await b.preview.innerText(),/Add 0 /);await b.confirm();
+        assert.deepEqual(await b.list(),["Remember"]);
+        assert.match((await b.replies()).classic,/Two B.*Remember/s);
+      }
+      source("reverse-id.html","a","Two","EDCBA");await b.open("reverse-id.html");
+      for(const backup of [v1,v2,v1]){
+        await b.upload(backup);assert.doesNotMatch(await b.preview.innerText(),/conflict/i);await b.confirm();
+        assert.deepEqual(await b.list(),["Remember"]);
+      }
+      assert.match((await b.replies()).classic,/Two B.*Remember/s);
       const old={...v1,notes:v1.notes.map(({id,...n})=>n)};
       source("remap.html","a","Two");await b.open("remap.html");
       await b.upload(old);await b.confirm();
@@ -257,6 +320,46 @@ async function check(){
       assert.equal((await b.download()).notes[0].quote,"Two B");
     });
     const blockWrites=page=>page.evaluate(()=>{navigator.locks.request=()=>new Promise(()=>{})});
+    await run("anonymous comment refilled after clearing and immediately reloaded",async()=>{
+      const name="anonymous-refill.html";
+      source(name,"a","One","CBADE");await a.open(name);
+      await a.upload({format:"interview-atlas-legacy-notes-v1",comments:{A:"Legacy comment"},marks:[]});
+      await a.confirm();
+      assert.equal((await a.download()).notes[0].id,undefined);
+      await a.edit("","Edit");
+      await a.p.locator("#editor [role=status]").getByText(/Comment removed/).waitFor();
+      // The empty value is durable. No lock for any of the next five writes
+      // will be granted before the reload destroys this document.
+      await blockWrites(a.p);
+      await a.p.locator("#editor textarea").evaluate(field=>{
+        for(let i=1;i<=5;i++){
+          field.value="Refill "+i;
+          field.dispatchEvent(new Event("input",{bubbles:true}));
+        }
+      });
+      await a.p.reload();
+      await a.p.locator('#rail [data-mode="overview"]').click();
+      assert.match(await a.p.locator(".ovBody").nth(2).locator(".ovNote").innerText(),/Refill 5/);
+      await b.open(name);
+      const {notes,unmatched}=await b.download();
+      assert.deepEqual(notes.map(n=>[n.panelId,n.note]),[["A","Refill 5"]]);
+      assert.deepEqual(unmatched,[]);
+    });
+    await run("clearing original comments, undo and pending reload",async()=>{
+      const name="clear.html";
+      source(name);await a.open(name);
+      await a.add("Remove by clearing");
+      await a.edit("","Edit");
+      await a.p.locator("#editor [role=status]").getByText(/Comment removed/).waitFor();
+      await a.discard();await a.open(name);
+      assert.deepEqual(await a.list(),["Remove by clearing"]);
+      await a.edit("","Edit");await a.open(name);
+      assert.deepEqual(await a.list(),[]);
+      await a.add("Uncommitted removal");
+      await blockWrites(a.p);
+      await a.edit("","Edit");await a.open(name);
+      assert.deepEqual(await a.list(),[]);
+    });
     await run("pending comment after another tab edits or deletes it",async()=>{
       for(const remove of [false,true]){
         const name="delayed-"+remove+".html";

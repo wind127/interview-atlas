@@ -158,10 +158,14 @@ def _check_ids(ids, edits):
         raise ValueError("The edits include an unknown session. Check the input folder and stems.")
 
 
-def collect(args, root: Path, out: Path, edits, counts, previous, cache):
+def input_ids(groups):
+    return [hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] for key, _ in groups]
+
+
+def collect(args, root: Path, out: Path, edits, counts, previous, cache, *, groups=None):
     sessions = []
-    groups = discover(root)
-    ids = [hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] for key, _ in groups]
+    groups = discover(root) if groups is None else groups
+    ids = input_ids(groups)
     _check_ids(ids, edits)
     archive = Store(out, create=True)
     pending = []
@@ -253,6 +257,20 @@ def build(args):
                 previous = Store(store)
         else:
             _separate(paths)
+    groups = discover(root) if root else []
+    if original and previous:
+        # Check IDs, not totals. A rename and a missing input can cancel out.
+        # Do this before copying the snapshot or starting transcription.
+        planned = set(legacy.session_ids(original, entry)) | set(input_ids(groups))
+        prior = {path.stem for path in previous.state.glob("*.json")
+                 if re.fullmatch("[0-9a-f]{12}", path.stem)}
+        missing = prior - planned
+        if missing:
+            message = (f"This migration would omit {len(missing)} prior session(s). "
+                       "Check OLD and supply the complete --add folder, including earlier additions.")
+            if not args.allow_omissions:
+                raise ValueError(message + " Use --allow-omissions only for an intentional subset.")
+            print("Warning: " + message, file=sys.stderr)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".atlas-") as tmp:
         stage = Path(tmp) / "archive"
@@ -266,7 +284,7 @@ def build(args):
             if not root:
                 _check_ids([], edits)
         if root:
-            sessions.extend(collect(args, root, stage, edits, counts, previous, cache))
+            sessions.extend(collect(args, root, stage, edits, counts, previous, cache, groups=groups))
         if args.command == "demo":
             sessions = _demo(edits, counts)
         _check_ids([s["id"] for s in sessions], {})
@@ -300,7 +318,9 @@ def main(argv=None):
     job.add_argument("input", type=Path)
     migration = sub.add_parser("migrate", help="Preserve a complete legacy folder and import its reviews.")
     migration.add_argument("legacy", type=Path, help="Legacy archive directory or HTML entry file.")
-    migration.add_argument("--add", type=Path, dest="input", help="Also process a separate input folder.")
+    migration.add_argument("--add", type=Path, dest="input", help="All additions, including previous ones.")
+    migration.add_argument("--allow-omissions", action="store_true",
+                           help="Allow a migration to exclude sessions present in --reuse.")
     check = sub.add_parser("verify", help="Check every archived legacy file against its inventory.")
     check.add_argument("archive", type=Path)
     check.add_argument("--source", type=Path, help="Also compare with the original legacy directory.")

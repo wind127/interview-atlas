@@ -43,6 +43,7 @@ function buildLibrary() {
     const id = (index + 1).toString(16).padStart(12, "0"), audio = "02-audio/" + id + ".wav";
     fs.writeFileSync(path.join(output, audio), wave);
     return {...session, id, audio, name: "Synthetic session " + index,
+      legacyId: String(index+1), reviewText: "# Review " + index,
       cards: [{q: "First cue?", topic: "Demo", t: 2.35}, {q: "Second cue?", topic: "Demo", t: 35}],
       segments: [
         {start: 2.35, end: 4, text: "First cue?"},
@@ -54,7 +55,7 @@ function buildLibrary() {
       ]
     };
   });
-  const textOnly = {...session, id: "ffeeffeedd00", name: "No audio", audio: null};
+  const textOnly = {...session, id: "ffeeffeedd00", legacyId: "19", name: "No audio", audio: null};
   const library = path.join(output, "library.html");
   fs.writeFileSync(library, html.replace(original, () => JSON.stringify({...payload, sessions: [...list, textOnly]})));
   return {list, textOnly, url: pathToFileURL(library).href};
@@ -239,6 +240,7 @@ async function checkLibrary(page) {
   await button(".editTools", "Read transcript").click();
   assert.equal(await page.locator("#record").innerText(), list[2].name);
   await waitPlaying(1);
+  assert.equal(await clip.getAttribute("href"), url + "#id=" + list[2].id + "&t=2.35");
   await close();
   assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
   await button("#listenBar", "Return to audio").click();
@@ -327,6 +329,178 @@ async function checkLibrary(page) {
     assert.match(await current.innerText(), seconds === 35 ? /Second cue/ : /Sentence 21/);
     await close();
   }
+
+  // Session names, the review directory, bookmarks and browser history all
+  // follow the same policy as changing the scope. Passive browsing does not.
+  const bar = page.locator("#listenBar"), title = bar.locator("strong");
+  const expectPreloaded = async index => {
+    await page.waitForFunction(id => document.querySelector("#transport audio")?.src.endsWith(id + ".wav"), list[index].id);
+    await waitTime(0);
+    assert(await bar.isVisible());
+    assert.equal(await title.innerText(), list[index].name);
+    assert.equal(await page.innerText("h1"), list[index].name);
+    assert(await page.locator("#drawer").isHidden());
+  };
+  const startCard = async index => {
+    await page.locator("#content .jump").first().click();
+    await waitPlaying(index);
+    await close();
+    await button("#listenBar", "Pause").waitFor();
+  };
+  const navigate = hash => page.evaluate(value => { location.hash = value; }, hash);
+  await page.goto(url + "?navigation#bank?view=multiple");
+  const name = index => page.locator(".questionList .keyline").getByRole("link", {name:list[index].name, exact:true}).first();
+  await startCard(0);
+  await button("#listenBar", "Pause").focus();
+  for (const next of ["Play", "Pause", "Play", "Pause"]) {
+    await page.keyboard.press("Space");
+    const toggle = button("#listenBar", next);
+    await toggle.waitFor();
+    assert(await toggle.evaluate(b => b === document.activeElement));
+    assert.equal(await audio.evaluate(a => a.paused), next === "Play");
+  }
+  await name(1).hover();
+  await waitPlaying(0);
+  await audio.evaluate(a => { window.previous = a; });
+  await name(1).click();
+  await expectPreloaded(1);
+  assert(await page.evaluate(() => window.previous.paused && !window.previous.hasAttribute("src")));
+  await startCard(1);
+  await page.locator("#choices .choice").nth(2).click();
+  await expectPreloaded(2);
+  await startCard(2);
+  await page.goBack();
+  await expectPreloaded(1);
+  await startCard(1);
+  await page.goForward();
+  await expectPreloaded(2);
+  await startCard(2);
+  await navigate("id=1");
+  await expectPreloaded(0);
+  await startCard(0);
+  await navigate("id=" + list[1].id);
+  await expectPreloaded(1);
+  await startCard(1);
+  await page.goBack();
+  await expectPreloaded(0);
+  await page.goForward();
+  await expectPreloaded(1);
+  await startCard(1);
+  await navigate("review?session=" + list[2].id);
+  await expectPreloaded(2);
+  await startCard(2);
+  await navigate("review1");
+  await expectPreloaded(0);
+  await page.locator("#reader[open]").waitFor();
+  assert.match(await page.innerText("#reader .modalBody"), /Review 0/);
+  await page.keyboard.press("Escape");
+  await page.locator("#reader").waitFor({state:"hidden"});
+  await startCard(0);
+  await navigate("id=19");
+  await page.getByRole("heading", {name:textOnly.name}).waitFor();
+  assert(await bar.isHidden());
+  assert(await audio.evaluate(a => a.paused && !a.hasAttribute("src")));
+
+  await navigate("bank?view=multiple");
+  await name(0).waitFor();
+  await startCard(0);
+  await keep("#listenBar").check();
+  await audio.evaluate(a => { window.previous = a; window.before = a.currentTime; });
+  await name(1).click();
+  for (const action of [() => navigate("id=3"), () => page.goBack(), () => page.goForward(), () => navigate("id=19")]) {
+    await action();
+    await page.waitForFunction(() => document.querySelector("h1")?.textContent ===
+      (location.hash === "#id=19" ? "No audio" : location.hash === "#id=3" ? "Synthetic session 2" : "Synthetic session 1"));
+    await waitPlaying(0);
+    assert.equal(await title.innerText(), list[0].name);
+    assert(await audio.evaluate(a => a === window.previous && a.currentTime >= window.before));
+  }
+  await navigate("id=2&t=35&card=1");
+  await waitTime(35);
+  assert.equal(await page.innerText("#record"), list[1].name);
+  assert.match(await current.innerText(), /Second cue/);
+  await close();
+}
+
+async function checkDuplicateClips(page) {
+  const record = {...session, legacyId:"7",
+    cards:["First", "Second"].map(q => ({t:10, topic:"Repeated", q})),
+    segments:["First", "Second"].map(text => ({start:10, end:18, text}))};
+  const fixture = (name, data) => {
+    const filename = path.join(output, name + ".html");
+    fs.writeFileSync(filename, html.replace(original, () => JSON.stringify({...payload, sessions:[data]})));
+    return pathToFileURL(filename).href;
+  };
+  const url = fixture("duplicates", record);
+  const current = page.locator("#lines [aria-current] span");
+  const clip = page.getByRole("link", {name:"Current clip"});
+  const verify = async (line, time) => {
+    await page.waitForFunction(t => {
+      const a = document.querySelector("#transport audio");
+      return a && a.readyState >= 1 && !a.seeking && a.paused && Math.abs(a.currentTime - t) < .005;
+    }, time);
+    assert.equal(await current.innerText(), line);
+  };
+  await page.goto(url + "#id=7&t=10&card=1");
+  await verify("Second", 10);
+  const second = await clip.getAttribute("href");
+  assert(!/Second|First/.test(second));
+  await page.goto(second);
+  await page.reload();
+  await verify("Second", 10);
+  const changed = fixture("reordered", {...record, segments:record.segments.slice().reverse()});
+  await page.goto(changed + new URL(second).hash);
+  await verify("Second", 10); // Stale row index, fall back to the first exact timestamp.
+  const wrongTime = new URL(second);
+  wrongTime.hash = wrongTime.hash.replace("t=10", "t=19");
+  await page.goto(wrongTime.href);
+  await page.waitForFunction(() => document.querySelector("#transport audio")?.currentTime === 19);
+  assert.equal(await current.count(), 0);
+  await page.goto(url + "#id=7&t=10&card=0");
+  await verify("First", 10);
+  await page.getByRole("slider").press("ArrowRight");
+  await verify("First", 10.1);
+  const first = await clip.getAttribute("href");
+  assert(!/Second|First/.test(first));
+  await page.goto(first);
+  await page.reload();
+  await verify("First", 10.1);
+  await page.getByRole("combobox", {name:"Jump to question"}).selectOption("1");
+  await page.waitForFunction(() => !document.querySelector("#transport audio").paused);
+  await page.locator("#transport audio").evaluate(a => a.pause());
+  assert.equal(await current.innerText(), "Second");
+  await page.keyboard.press("Escape");
+  await page.locator("#listenBar").getByRole("button", {name:"Return to audio"}).click();
+  assert.equal(await current.innerText(), "Second");
+  await page.keyboard.press("Escape");
+  await page.locator("#listenBar").getByRole("button", {name:"Stop"}).click();
+  const repeated = fixture("repeated", {...record, cards:record.cards.map(c => ({...c, q:"Repeated?"})),
+    segments:record.segments.map(s => ({...s, text:"Repeated? " + s.text}))});
+  await page.goto(repeated + "#id=7&t=10&card=1");
+  await verify("Repeated? Second", 10);
+  await page.goto(await clip.getAttribute("href"));
+  await page.reload();
+  await verify("Repeated? Second", 10);
+  await page.keyboard.press("Escape");
+  for (const audio of [null,"02-audio/missing.wav"]) {
+    const limited = fixture(audio ? "unavailable" : "bounded", {...record, audio, duration:60});
+    await page.goto(limited + "#id=7&t=99999");
+    if (audio) await page.getByRole("button", {name:"Dismiss"}).click();
+    const slider = page.getByRole("slider");
+    assert.equal(await slider.inputValue(),"60");
+    assert.equal(await slider.getAttribute("aria-valuetext"),"01:00.0");
+    assert.equal(await clip.getAttribute("href"),limited+"#id="+record.id+"&t=60");
+    await slider.press("ArrowLeft");
+    assert.equal(await clip.getAttribute("href"),limited+"#id="+record.id+"&t=59.9");
+  }
+  const plain = fixture("plain", {...record, audio:null, cards:[],
+    segments:record.segments.map(l => ({...l, start:0, end:0}))});
+  await page.goto(plain + "#bank?view=lines");
+  await page.click("#hit-1");
+  assert.equal(await current.innerText(), "Second");
+  await page.goto(await clip.getAttribute("href"));
+  await page.reload();
+  assert.equal(await current.innerText(), "Second");
 }
 
 // A single silent file backs all sessions. 235 of 332 targets land in gaps,
@@ -599,6 +773,7 @@ async function check() {
     await playing(15);
     await closeAndStop();
     await checkLibrary(page);
+    await checkDuplicateClips(page);
     await checkPositions(page);
     assert.deepEqual(errors, []);
     console.log("Row audio, deep links, quiet navigation, mobile, session changes and playback recovery passed.");

@@ -5,6 +5,7 @@ import re
 from urllib.parse import parse_qs, quote
 
 from .legacy_pages import is_credit
+from .legacy_widgets import _shape, _SHAPES
 
 
 _LINK = re.compile(r"\[([^\]\n]+)\]\((?:\.\./)?index\.html#([^)\s]*)\)")
@@ -38,6 +39,30 @@ def _target(fragment, items, refs):
     return "分类题库.md" if route.startswith("bank") else "我的面试档案.md"
 
 
+def _graphic(node):
+    if isinstance(node, str):
+        return escape(node)
+    tag = node["tag"]
+    if tag not in _SHAPES:
+        return ""
+    attrs = _shape(tag, {k.lower(): v for k, v in node["attrs"].items()})["attrs"]
+    attr = "".join(f' {k}="{escape(v)}"' for k, v in attrs.items())
+    children = "".join(_graphic(child) for child in node["children"])
+    return f"<{tag}{attr}>{children}</{tag}>"
+
+
+def _widget(widget):
+    data = widget["data"]
+    if widget["kind"] == "diagram":
+        return "<figure>" + _graphic(data) + "</figure>"
+    rows = ["<fieldset><legend>" + escape(data["title"]) + "</legend>"]
+    for item in data["options"]:
+        state = " checked" if item["selected"] else ""
+        kind = "checkbox" if item["multiple"] else "radio"
+        rows.append(f'<label><input type="{kind}" disabled{state}> {escape(item["label"])}</label>')
+    return "".join(rows) + "</fieldset>"
+
+
 def static_board(sessions, insights, history):
     """Render the preserved panels, or the current build for a fresh archive."""
     legacy = history or {}
@@ -48,23 +73,91 @@ def static_board(sessions, insights, history):
                   *insights.get("reports", [])]
     items = {s["id"]: s for s in sessions}
 
-    def inline(line):
+    def inline(line, literal=False):
+        plain = (lambda s: escape(unescape(s))) if literal else _plain
         result, end = [], 0
         for match in _LINK.finditer(line):
-            result.append(_plain(line[end:match.start()]))
+            result.append(plain(line[end:match.start()]))
             href = _target(match[2], items, legacy.get("refs", {}))
-            text = _plain(match[1])
+            text = plain(match[1])
             result.append(f'<a href="{escape(href)}">{text}</a>' if href else text)
             end = match.end()
-        return "".join(result) + _plain(line[end:])
+        return "".join(result) + plain(line[end:])
+
+    def original(panel):
+        parts = []
+        widgets = {}
+        for widget in panel.get("widgets", []):
+            widgets.setdefault(widget["before"], []).append(_widget(widget))
+
+        def block(index):
+            item = panel["legacyBlocks"][index]
+            tag = item["tag"]
+            if tag == "pre":
+                return "<pre><code>" + escape(item["code"]) + "</code></pre>"
+            if tag == "table":
+                rows = []
+                for i, row in enumerate(item["text"].splitlines()):
+                    if i == 1:
+                        continue
+                    cell = "th" if not i else "td"
+                    rows.append("<tr>" + "".join(
+                        f"<{cell}>{inline(c.strip(), True)}</{cell}>" for c in row[1:-1].split("|")) + "</tr>")
+                return '<div style="overflow:auto"><table>' + "".join(rows) + "</table></div>"
+            if tag not in {"h1", "h2", "h3", "h4", "h5", "h6", "p", "blockquote", "figure", "dt", "dd", "li"}:
+                tag = "div"
+            text = item["text"]
+            if tag == "li":
+                text = re.sub(r"^(-|\d+\.)\s+", "", text)
+            body, listing = [], None
+            for part in item.get("parts", [text]):
+                if part == "":
+                    continue
+                child = panel["legacyBlocks"][part] if isinstance(part, int) else None
+                kind = None
+                if child and child["tag"] == "li":
+                    kind = "ol" if child["ordered"] else "ul"
+                if kind != listing:
+                    if listing:
+                        body.append(f"</{listing}>")
+                    if kind:
+                        body.append(f"<{kind}>")
+                    listing = kind
+                body.append(block(part) if child else inline(part, True))
+            if listing:
+                body.append(f"</{listing}>")
+            return f"<{tag}>{''.join(body)}</{tag}>"
+
+        listing = None
+        for i, item in enumerate(panel["legacyBlocks"]):
+            if item.get("nested"):
+                continue
+            kind = ("ol" if item.get("ordered") else "ul") if item["tag"] == "li" else None
+            if listing and (kind != listing or i in widgets):
+                parts.append(f"</{listing}>")
+                listing = None
+            parts.extend(widgets.pop(i, []))
+            if kind and not listing:
+                parts.append(f"<{kind}>")
+                listing = kind
+            parts.append(block(i))
+        if listing:
+            parts.append(f"</{listing}>")
+        for extra in widgets.values():
+            parts.extend(extra)
+        return "".join(parts)
 
     out = ['<style>.staticBoard{max-width:72ch;margin:auto;padding:1.5rem;font:17px/1.7 Georgia,serif;'
            'overflow-wrap:anywhere}.staticBoard section{margin:2rem 0}.staticBoard p{margin:.6rem 0}'
-           '.staticBoard table{border-collapse:collapse}.staticBoard td,.staticBoard th{padding:.4rem;'
+           '.staticBoard svg{max-width:100%}.staticBoard pre{white-space:pre-wrap}'
+           '.staticBoard label{display:block}.staticBoard table{border-collapse:collapse}.staticBoard td,.staticBoard th{padding:.4rem;'
            'border:1px solid #adc2b6}.staticBoard a{color:#125a47}</style>',
            '<main class="staticBoard"><h1>Review board · 复练概览</h1>']
     for panel in panels:
         out.append("<section><h2>" + escape(panel["title"]) + "</h2>")
+        if "legacyBlocks" in panel:
+            out.extend([original(panel), "</section>"])
+            continue
         table = False
         listing = None
         for raw in panel["text"].splitlines():

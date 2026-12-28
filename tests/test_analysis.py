@@ -5,7 +5,7 @@ import json
 import re
 import unittest
 
-from interview_atlas.analysis import analyze
+from interview_atlas.analysis import analyze, session_review
 from interview_atlas.demo import demo_sessions
 
 
@@ -68,6 +68,18 @@ class PracticeReports(unittest.TestCase):
         self.assertIn("30 秒", text["expression"])
         self.assertIn("90 秒", text["expression"])
         self.assertIn("t=5&card=0", text["expression"])
+
+    def test_review_and_analysis_keep_decimal_cues_even_within_one_second(self):
+        times = ["0.000000125", "0.25", "0.75", "3.75001234567", "5"]
+        source = session(1, *(card(f"Question {i}?", "I checked.", t=float(t))
+                              for i, t in enumerate(times)), day="2025-01-03")
+        review = session_review(source)
+        for i, value in enumerate(times):
+            self.assertIn(f"&t={value}&card={i})", review)
+        self.assertIn("00:00.75]", review)
+        for doc in (review, *reports(analyze([source])).values()):
+            for t, i in re.findall(r"&t=([^&]+)&card=(\d+)\)", doc):
+                self.assertEqual(t, times[int(i)])
 
     def test_english_rephrasing_and_preserving_custom_labels(self):
         data = [

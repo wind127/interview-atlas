@@ -11,6 +11,7 @@
 !/interview_atlas/*.py
 !/interview_atlas/app.html
 !/interview_atlas/overview.js
+!/interview_atlas/board_extras.js
 !/interview_atlas/transfer.html
 !/interview_atlas/overview.css
 !/docs/*.md

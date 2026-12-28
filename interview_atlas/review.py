@@ -18,9 +18,11 @@ def _unique(pairs):
     return obj
 
 
-def _text(value, field, *, optional=False):
+def _text(value, field, *, optional=False, multiline=False):
     if not isinstance(value, str) or (not optional and not value.strip()):
         raise ValueError(f"Expected text in {field}")
+    if multiline and "\n" in value and value.strip():
+        return value
     return value.strip()
 
 
@@ -67,8 +69,8 @@ def validate_review(review: dict, segments: list[dict], *, media_duration: float
         if type(t) not in (int, float) or not 0 <= t <= duration or not math.isfinite(t):
             raise ValueError(f"Card {n} needs a timestamp in seconds within the transcript")
         for key in ("q", "a", "topic"):
-            card[key] = _text(card[key], f"card {n} {key}")
-        card["note"] = _text(card.get("note", ""), f"card {n} note", optional=True)
+            card[key] = _text(card[key], f"card {n} {key}", multiline=key in {"q", "a"})
+        card["note"] = _text(card.get("note", ""), f"card {n} note", optional=True, multiline=True)
         _category(card["category"])
     review["cards"].sort(key=lambda card: card["t"])
     return review

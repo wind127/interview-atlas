@@ -18,18 +18,84 @@ const overview=(()=>{
   const sourceLabel=origin=>origin==='original'?T('Original','历史原文'):T('Current','本次生成');
   const backupName=()=>T('Export notes JSON','导出批注 JSON');
   const unmatchedTitle=()=>T('Unmatched legacy notes','未匹配的旧版批注');
+  const detachedTitle=()=>T('Unmatched notes · check the original panel or quote','未匹配的批注 · 请核对原面板或引文');
+  const template=!!imported?.panels.some(p=>p.legacyBlocks);
+  const initialTheme=themes.includes(imported?.theme)?imported.theme:'paper';
+  const initialScheme=schemes.includes(imported?.mode)?imported.mode:'light';
   let source=imported?'original':'current',index=0,warning='',expanded=false,showAll=!!imported,state,previous;
 
+  // Only a unique panel ID establishes ownership. Keep an old ordinal for
+  // review, even when its panel was removed or another panel took its place.
+  const panelIds=new Map();
+  imported?.panels.forEach(({id},i)=>{
+    if(id?.trim())panelIds.set(id,panelIds.has(id)?null:i);
+  });
+  const located=n=>n.origin==='current'||panelIds.get(n.panelId)===n.panel;
+  const panelRef=(origin,panel)=>origin==='original'?{panel,panelId:imported.panels[panel].id}:{panel};
+  function restorePanel(origin,panel,panelId){
+    valid(Number.isSafeInteger(panel)&&panel>=0);
+    if(origin==='current')valid(panel<5&&panelId===undefined);
+    if(panelId===undefined)return {panel};
+    valid(typeof panelId==='string'&&panelId.trim());
+    return {panel:panelIds.get(panelId)??panel,panelId};
+  }
+  function panelLabel(n){
+    if(!located(n))return n.panelId||T('Old position ','原面板序号 ')+(n.panel+1);
+    const p=panels(n.origin)[n.panel];
+    return (p.id?p.id+' · ':'')+p.title;
+  }
+  // Render a migrated block according to its original tag. Running an
+  // ordinary paragraph such as "1. ..." through Markdown would turn it into
+  // a list item and break the original board's annotation key.
+  function articleFor(panel){
+    if(!panel.legacyBlocks)return markdown(panel.text);
+    const article=el('article','prose');
+    function append(parent,i){
+      const {tag,text,code,parts,ordered}=panel.legacyBlocks[i];
+      let node;
+      if(tag==='table'){
+        const table=markdown(text);
+        node=table.querySelector('table');
+        parent.append(...table.childNodes);
+      }else{
+        if(tag==='li'){
+          const list=ordered?'ol':'ul';
+          if(parent.lastElementChild?.localName!==list)parent.append(el(list));
+          parent=parent.lastElementChild;
+        }
+        const allowed=['li','h1','h2','h3','h4','h5','h6','blockquote','dt','dd','figure','div'];
+        node=tag==='pre'?el('pre','',el('code','',code??text)):el(allowed.includes(tag)?tag:'p');
+        if(parts){
+          for(const part of parts){
+            if(typeof part==='number')append(node,part);
+            else if(part)appendProse(node,part);
+          }
+        }else if(tag!=='pre')appendProse(node,tag==='li'?text.replace(/^(-|\d+\.)\s+/,''):text);
+        parent.append(node);
+      }
+      if(node)node.dataset.ovBlock=i;
+    }
+    panel.legacyBlocks.forEach((b,i)=>{if(!b.nested)append(article,i)});
+    return article;
+  }
   // Quote identity keeps a mark attached across insertions. Never move it to
   // different prose just because the new paragraph happens to have the same index.
   function blocks(article){
-    const seen=new Map();
-    return [...article.querySelectorAll('p,li,table,blockquote')].map(node=>{
+    const seen=new Map(),byType=new Map();
+    return [...article.querySelectorAll('p,li,table,blockquote,[data-ov-block]')].map(node=>{
       const quote=node.localName==='table'?[...node.rows].map(r=>[...r.cells].map(c=>c.textContent).join(' | ')).join('\n'):node.textContent.trim();
       const occurrence=seen.get(quote)??0;
       seen.set(quote,occurrence+1);
-      return {node,quote,occurrence};
+      const blockTag=node.localName,key=JSON.stringify([blockTag,quote]);
+      const tagIndex=byType.get(key)??0;
+      byType.set(key,tagIndex+1);
+      return {node,quote,occurrence,blockTag,tagIndex};
     });
+  }
+  function typedAnchor({blockTag,tagIndex}){
+    if(blockTag===undefined)return {};
+    valid(typeof blockTag==='string'&&Number.isSafeInteger(tagIndex)&&tagIndex>=0);
+    return {blockTag,tagIndex};
   }
   function valid(ok){if(!ok)throw new Error('Invalid notes')}
   function legacyEntry(key,kind,note){
@@ -37,10 +103,11 @@ const overview=(()=>{
     valid(kind==='comment'?note.trim():typeof kind==='string'&&Object.hasOwn(kinds(),kind));
     return {key,kind,note};
   }
-  function preferences({theme,scheme,marking}){
+  function preferences({theme,scheme,marking,rememberTheme,printMarks}){
     valid(themes.includes(theme)&&schemes.includes(scheme));
-    valid(marking===undefined||typeof marking==='boolean');
-    return {theme,scheme,marking:marking??state.marking};
+    for(const option of [marking,rememberTheme,printMarks])valid(option===undefined||typeof option==='boolean');
+    return {theme,scheme,marking:marking??state.marking,rememberTheme:rememberTheme??state.rememberTheme,
+      printMarks:printMarks??state.printMarks};
   }
   function verifySource(data){
     valid(typeof data.archiveIds==='string');
@@ -58,12 +125,16 @@ const overview=(()=>{
     verifySource(data);
     valid(Array.isArray(data.notes));
     const ids=new Set();
-    const notes=data.notes.map(({origin,panel,kind,note,quote,occurrence,legacyKey,id,versionOf,priorAnchors})=>{
-      valid((origin==='current'||origin==='original'&&imported)&&Number.isInteger(panel)&&panel>=0&&panel<(origin==='original'?imported.panels.length:5));
+    const notes=data.notes.map(({origin,panel,panelId,kind,note,quote,occurrence,blockTag,tagIndex,legacyKey,reattached,id,versionOf,priorAnchors})=>{
+      valid(origin==='current'||origin==='original'&&imported);
       valid(typeof note==='string'&&typeof quote==='string'&&Number.isSafeInteger(occurrence)&&occurrence>=0);
       valid(kind==='comment'?note.trim()&&!quote:typeof kind==='string'&&Object.hasOwn(kinds(),kind)&&quote);
-      const entry={origin,panel,kind,note,quote,occurrence};
+      const entry={origin,...restorePanel(origin,panel,panelId),kind,note,quote,occurrence,...typedAnchor({blockTag,tagIndex})};
       if(legacyKey!==undefined)entry.legacyKey=legacyEntry(legacyKey,kind,note).key;
+      if(reattached!==undefined){
+        valid(legacyKey&&reattached===true);
+        entry.reattached=true;
+      }
       // Older exports have no id. Keep them readable without inventing a
       // new identity each time the same backup is imported.
       if(id!==undefined){
@@ -71,36 +142,59 @@ const overview=(()=>{
         ids.add(id);entry.id=id;
       }
       if(priorAnchors!==undefined){
-        valid(Array.isArray(priorAnchors)&&kind!=='comment');
-        entry.priorAnchors=priorAnchors.map(({panel,quote,occurrence})=>{
-          valid(Number.isInteger(panel)&&panel>=0&&panel<(origin==='original'?imported.panels.length:5));
-          valid(typeof quote==='string'&&quote&&Number.isSafeInteger(occurrence)&&occurrence>=0);
-          return {panel,quote,occurrence};
+        valid(Array.isArray(priorAnchors));
+        entry.priorAnchors=priorAnchors.map(({panel,panelId,quote,occurrence,blockTag,tagIndex})=>{
+          valid(typeof quote==='string'&&(kind==='comment'?!quote:quote)&&Number.isSafeInteger(occurrence)&&occurrence>=0);
+          return {...restorePanel(origin,panel,panelId),quote,occurrence,...typedAnchor({blockTag,tagIndex})};
         });
       }
       if(versionOf!==undefined){
         valid(id&&typeof versionOf==='string'&&/^[a-f0-9]{32}$/.test(versionOf)&&versionOf!==id);
         entry.versionOf=versionOf;
       }
+      if(origin==='original'&&legacyKey&&panelId&&!blockTag&&!reattached&&!priorAnchors&&kind!=='comment'){
+        const original=originalBlocks().get(legacyKey);
+        if(original?.panelId===panelId&&original.quote===quote)Object.assign(entry,typedAnchor(original));
+      }
       return entry;
     });
-    const unmatched=data.unmatched===undefined?[]:data.unmatched;
-    valid(Array.isArray(unmatched)&&(!unmatched.length||imported));
-    return {format,archiveIds,archiveIdentity,...preferences(data),notes,
-      unmatched:unmatched.map(({key,kind,note})=>legacyEntry(key,kind,note))};
-  }
-  function fromLegacy(data){
-    valid(imported&&data.comments&&typeof data.comments==='object'&&!Array.isArray(data.comments)&&Array.isArray(data.marks));
-    const notes=[],unmatched=[],positions=new Map(),origin='original';
-    for(const [key,note] of Object.entries(data.comments)){
-      valid(key.trim()&&typeof note==='string');
-      if(!note.trim())continue;
-      const candidates=imported.panels.filter(p=>p.id===key);
-      if(candidates.length!==1)unmatched.push(legacyEntry(key,'comment',note));
-      else notes.push({origin,panel:imported.panels.indexOf(candidates[0]),kind:'comment',note,quote:'',occurrence:0});
+    // Retry the original keys in native backups too. An older importer may
+    // have quarantined a valid key before this template was supported.
+    const candidates=data.unmatched===undefined?[]:data.unmatched,unmatched=[];
+    valid(Array.isArray(candidates)&&(!candidates.length||imported));
+    for(const {key,kind,note} of candidates){
+      const entry=legacyEntry(key,kind,note);
+      const panel=panelIds.get(key);
+      const target=kind==='comment'?
+        panel!=null&&{origin:'original',...panelRef('original',panel),quote:'',occurrence:0}:
+        originalBlocks().get(key);
+      if(target)notes.push({...target,kind,note,legacyKey:key});
+      else unmatched.push(entry);
     }
+    return {format,archiveIds,archiveIdentity,...preferences(data),notes,unmatched};
+  }
+  let originalPositions;
+  function originalBlocks(){
+    if(originalPositions)return originalPositions;
+    const positions=new Map(),origin='original';
     imported.panels.forEach((p,panel)=>{
-      const items=blocks(markdown(p.text)),keys=p.legacyKeys??[];
+      if(panelIds.get(p.id)!==panel)return;
+      const items=blocks(articleFor(p)),keys=p.legacyKeys??[];
+      if(p.legacyBlocks){
+        const seen=new Map();
+        for(const {node,quote,occurrence,blockTag,tagIndex} of items){
+          const i=node.dataset.ovBlock,block=p.legacyBlocks[i];
+          if(!block||block.tag!==node.localName||!quote)continue;
+          // JavaScript's slice can end on an unpaired high surrogate. The
+          // Python key omits it to keep the embedded HTML valid UTF-8.
+          const base=p.id+'|'+block.tag+'|'+block.raw.slice(0,80);
+          if(keys[i]?.split('\t')[0]!==base.replace(/[\ud800-\udbff]$/,''))continue;
+          const n=seen.get(base)??0,key=base+(n?'\t'+n:'');
+          seen.set(base,n+1);
+          positions.set(key,positions.has(key)?null:{origin,...panelRef(origin,panel),quote,occurrence,blockTag,tagIndex});
+        }
+        return;
+      }
       // The old key encodes the tag, first 80 UTF-16 units and occurrence.
       // Reconstruct it from rendered text so an omitted block cannot shift
       // subsequent marks. If the occurrence count changed, keep them detached.
@@ -121,30 +215,43 @@ const overview=(()=>{
         const [base,n='0']=key.split('\t'),group=groups.get(base);
         // Older opaque IDs are positional only when every block is accounted for.
         const item=base.includes('|')?(group?.length===counts.get(base)&&group[n]):(items.length===keys.length&&items[i]);
-        positions.set(key,!item?.quote||positions.has(key)?null:{origin,panel,quote:item.quote,occurrence:item.occurrence});
+        positions.set(key,!item?.quote||positions.has(key)?null:{origin,...panelRef(origin,panel),quote:item.quote,occurrence:item.occurrence});
       });
     });
-    const seen=new Set();
+    originalPositions=positions;
+    return positions;
+  }
+  function fromLegacy(data){
+    valid(imported&&data.comments&&typeof data.comments==='object'&&!Array.isArray(data.comments)&&Array.isArray(data.marks));
+    const unmatched=[],seen=new Set();
+    for(const [key,note] of Object.entries(data.comments)){
+      valid(key.trim()&&typeof note==='string');
+      if(note.trim())unmatched.push(legacyEntry(key,'comment',note));
+    }
     for(const {key,kind,note} of data.marks){
-      const target=positions.get(key);
       valid(kind!=='comment');
       const entry=legacyEntry(key,kind,note);
       // The old board keyed a single mark per block. Keep differing notes.
       const value=JSON.stringify(entry);
       if(seen.has(value))continue;
       seen.add(value);
-      if(target)notes.push({...target,kind,note});
-      else unmatched.push(entry);
+      unmatched.push(entry);
     }
-    return parseBackup({...state,notes,unmatched});
+    return parseBackup({...state,notes:[],unmatched});
   }
   function restore(){
-    state={format,archiveIds,archiveIdentity,theme:'paper',scheme:'light',marking:!imported,notes:[],unmatched:[]};
+    state={format,archiveIds,archiveIdentity,theme:initialTheme,scheme:initialScheme,marking:!imported,
+      rememberTheme:!template,printMarks:template,notes:[],unmatched:[]};
     state=latest();
     try{
       previous=localStorage.getItem(oldKey);
       const prefs=localStorage.getItem(prefsKey);
-      if(prefs!==null)Object.assign(state,preferences(JSON.parse(prefs)));
+      if(prefs!==null){
+        const saved=JSON.parse(prefs);
+        // Keep the preferences of users upgrading a board in place.
+        Object.assign(state,preferences({rememberTheme:true,...saved}));
+        if(!state.rememberTheme)Object.assign(state,{theme:initialTheme,scheme:initialScheme});
+      }
     }catch{warning='read'}
   }
   function savePreferences(){
@@ -203,8 +310,8 @@ const overview=(()=>{
       window.removeEventListener('beforeunload',waitForSave);
     }
   }
-  const content=({origin,panel,kind,note,quote,occurrence,legacyKey,key})=>
-    JSON.stringify([origin,panel,kind,note,quote,occurrence,legacyKey,key]);
+  const content=({origin,panel,panelId,kind,note,quote,occurrence,blockTag,tagIndex,legacyKey,key})=>
+    JSON.stringify([origin,panelId??panel,kind,note,quote,blockTag?[blockTag,tagIndex]:occurrence,legacyKey,key]);
   const same=(a,b)=>a.id===b.id&&a.versionOf===b.versionOf&&content(a)===content(b);
   function revise(current,before,after){
     const notes=current.notes.slice();
@@ -264,7 +371,7 @@ const overview=(()=>{
   function unresolvedComment(entry){
     const done=()=>{detachedDraft=null;clearDraft();draw(false)};
     return el('section','ovUnmatched',el('strong','',conflictHint()),
-      el('p','',T('Unsaved comment','未保存的评论')+' · '+panels(entry.origin)[entry.panel].title),
+      el('p','',T('Unsaved comment','未保存的评论')+' · '+panelLabel(entry)),
       el('p','',entry.note),el('div','ovTools',
         btn('ovPrimary',T('Save a copy','另存一份'),async()=>{
           await replaceNote(null,{...entry,id:noteId()});
@@ -319,19 +426,53 @@ const overview=(()=>{
     }
     return list;
   }
+  function matchesBlock(note,block){
+    if(note.quote!==block.quote)return false;
+    if(note.blockTag)return note.blockTag===block.blockTag&&note.tagIndex===block.tagIndex;
+    if(note.origin==='original'&&note.legacyKey&&!note.reattached&&!note.priorAnchors){
+      const old=originalBlocks().get(note.legacyKey);
+      if(old?.blockTag)return old.blockTag===block.blockTag&&old.tagIndex===block.tagIndex;
+    }
+    return note.occurrence===block.occurrence;
+  }
+  function feedback(notes){
+    const groups=[],detached=notes.filter(n=>!located(n));
+    for(const origin of imported?['original','current']:['current']){
+      panels(origin).forEach((p,panel)=>{
+        const items=notes.filter(n=>located(n)&&n.origin===origin&&n.panel===panel);
+        if(!items.length)return;
+        const targets=blocks(articleFor(p)),entries=[];
+        for(const n of items){
+          const rank=targets.findIndex(t=>matchesBlock(n,t));
+          if(n.kind!=='comment'&&rank<0)detached.push(n);
+          else entries.push({n,rank,block:targets[rank]});
+        }
+        if(entries.length)groups.push({origin,panel,p,entries});
+      });
+    }
+    return {groups,detached};
+  }
+  const answers=()=>typeof overviewAnswerLines==='function'?overviewAnswerLines():[];
   function compose(){
     const escape=s=>s.replace(/[\\`*_[\]<>#|!&]/g,'\\$&').replace(/\r?\n/g,'\n> ');
     const out=['# '+T('Review feedback','复练反馈')];
-    for(const origin of imported?['original','current']:['current']){
-      panels(origin).forEach((p,panel)=>{
-        const notes=state.notes.filter(n=>n.origin===origin&&n.panel===panel);
-        if(!notes.length)return;
-        out.push('## '+sourceLabel(origin)+' · '+escape(p.title));
-        for(const {kind,quote,note} of notes){
-          if(quote)out.push('> '+escape(quote));
-          out.push('**'+tag(kind)+'** '+escape(note));
-        }
-      });
+    const {groups,detached}=feedback(state.notes);
+    for(const {origin,p,entries} of groups){
+      out.push('## '+sourceLabel(origin)+' · '+escape((p.id?p.id+' · ':'')+p.title));
+      for(const {n:{kind,quote,note}} of entries){
+        if(quote)out.push('> '+escape(quote));
+        out.push('**'+tag(kind)+'** '+escape(note));
+      }
+    }
+    const decisions=answers();
+    if(decisions.length)out.push(decisions.join('\n'));
+    if(detached.length){
+      out.push('## '+detachedTitle());
+      for(const n of detached){
+        out.push('### '+sourceLabel(n.origin)+' · '+escape(panelLabel(n)));
+        if(n.quote)out.push('> '+escape(n.quote));
+        out.push('**'+tag(n.kind)+'** '+escape(n.note));
+      }
     }
     if(state.unmatched.length){
       out.push('## '+unmatchedTitle());
@@ -342,31 +483,22 @@ const overview=(()=>{
   function classicReply(){
     const out=['# Re: '+sections().overview],comments=[],marks=[];
     const quote=note=>note.trim()?note.trim().split(/\r?\n/).map(line=>'  > '+line):[];
-    for(const origin of imported?['original','current']:['current']){
-      panels(origin).forEach((p,panel)=>{
-        const key=p.id||sourceLabel(origin)+' '+String.fromCharCode(65+panel);
-        const notes=state.notes.filter(n=>n.origin===origin&&n.panel===panel);
-        if(!notes.length)return;
-        const targets=blocks(markdown(p.text));
-        const rank=n=>{
-          const i=targets.findIndex(t=>t.quote===n.quote&&t.occurrence===n.occurrence);
-          return i<0?targets.length:i;
-        };
-        for(const n of notes.sort((a,b)=>rank(a)-rank(b))){
-          if(n.kind==='comment')comments.push('- **'+key+' · '+p.title+'**',...quote(n.note));
-          else{
-            const text=n.quote.replace(/\s+/g,' ');
-            marks.push('- **'+key+' · '+tag(n.kind)+'** "'+(text.length>60?text.slice(0,60).trimEnd()+'…':text)+'"',...quote(n.note));
-          }
+    for(const {origin,p,panel,entries} of feedback(state.notes).groups){
+      const key=p.id||sourceLabel(origin)+' '+String.fromCharCode(65+panel);
+      for(const {n,block} of entries.sort((a,b)=>a.rank-b.rank)){
+        if(n.kind==='comment')comments.push('- **'+key+' · '+p.title+'**',...quote(n.note));
+        else{
+          const raw=p.legacyBlocks?.[block.node.dataset.ovBlock]?.raw;
+          const text=(raw??(block.node.localName==='table'?n.quote.replaceAll(' | ',' '):n.quote)).replace(/\s+/g,' ');
+          marks.push('- **'+key+' · '+tag(n.kind)+'** "'+(text.length>60?text.slice(0,60).trimEnd()+'…':text)+'"',...quote(n.note));
         }
-      });
+      }
     }
+    const decisions=answers();
+    if(decisions.length)out.push('',...decisions);
     if(comments.length)out.push('','## '+T('Comments','评论'),...comments);
     if(marks.length)out.push('','## '+T('Annotations','标注'),...marks);
-    if(state.unmatched.length){
-      out.push('','## '+unmatchedTitle());
-      for(const n of state.unmatched)out.push('- **'+n.key+' · '+tag(n.kind)+'**',...quote(n.note));
-    }
+    if(comments.length||marks.length)out.push('',T('_Lines starting with ">" are reader input._','_以 ">" 开头的行是读者输入的文字。_'));
     return out.join('\n')+'\n';
   }
   function portableSource(raw){
@@ -412,12 +544,21 @@ const overview=(()=>{
   }
   const noteId=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
   function annotate(base,existing,panel,anchor){
-    const entry=existing||{id:noteId(),origin:source,panel,kind:base?'':'comment',note:'',quote:base?.quote??'',occurrence:base?.occurrence??0};
+    const entry=existing||{id:noteId(),origin:source,...panelRef(source,panel),kind:base?'':'comment',note:'',quote:base?.quote??'',occurrence:base?.occurrence??0,...typedAnchor(base??{})};
     const isComment=entry.kind==='comment',note=named(el('textarea'),isComment?comment():T('Note','备注'));
     note.value=entry.note;note.rows=5;
     const body=el('div','modalBody field');
     let kind=entry.kind,last=existing,durable=existing,queue,desired,staged;
-    const preview=()=>({...entry,kind,note:note.value});
+    const clearRemoves=isComment&&entry.origin==='original'&&!!existing;
+    const refillId=clearRemoves&&!entry.id?noteId():null;
+    const preview=()=>{
+      if(clearRemoves&&!note.value.trim())return null;
+      const value={...entry,kind,note:note.value};
+      // A cleared anonymous legacy comment becomes a new entry on refill.
+      if(refillId&&!durable)value.id=refillId;
+      else if(refillId&&durable.id===refillId)value.id=durable.id;
+      return value;
+    };
     function write(value,discard=false){
       if(!isComment)return replaceNote(existing,value);
       desired=value;
@@ -435,14 +576,17 @@ const overview=(()=>{
     }
     const hint=el('small');hint.setAttribute('role','status');
     function update(){
-      apply.disabled=!kind||isComment&&!note.value.trim();
+      apply.disabled=!kind||isComment&&!note.value.trim()&&!clearRemoves;
       if(isComment){
         hint.textContent=T('Saving…','正在保存…');
         const pending=write(apply.disabled?existing:preview(),apply.disabled);
         if(!staged)hint.textContent=T('Wait for saving to finish before reloading.','请等保存完成后再刷新。');
         pending.then(saved=>{
           if(queue)return;
-          hint.textContent=!saved?conflictHint():warning?storageHint():T('Saved automatically in this browser.','已在本浏览器自动保存。');
+          hint.textContent=!saved?conflictHint():warning?storageHint():
+            clearRemoves&&!desired?T('Comment removed. Cancel to restore it.','评论已移除。取消编辑可恢复。'):
+            apply.disabled&&existing?T('Use Delete to remove this comment.','如需移除这条评论，请使用删除按钮。'):
+            T('Saved automatically in this browser.','已在本浏览器自动保存。');
           if(warning||!saved)watchChanges();
         });
         return;
@@ -459,6 +603,7 @@ const overview=(()=>{
       const value=preview();
       apply.disabled=true;
       if(await write(value)){finish();return}
+      if(!value){finish();notice(conflictHint());return}
       apply.disabled=false;
       ask(T('Save a separate copy?','另存一份批注？'),conflictHint()+' '+T('Keep your text as a new entry?','要把你的内容另存为新批注吗？'),
         T('Save a copy','另存一份'),async()=>{
@@ -470,6 +615,7 @@ const overview=(()=>{
     const title=isComment?comment():T('Annotate paragraph','段落标注');
     body.append(note);
     if(isComment){
+      if(clearRemoves)body.append(el('small','',T('Clearing this comment removes it automatically.','清空此评论会自动移除它。')));
       body.append(hint);
       // Only roll back our own last autosave. A peer's edits or deletion win.
       rollbackEdit=async()=>{
@@ -508,7 +654,7 @@ const overview=(()=>{
   }
   function legacyPreview(incoming,old){
     const first=incoming.notes[0]??incoming.unmatched[0];
-    const panel=first?.origin&&panels(first.origin)[first.panel];
+    const panel=first?.origin&&located(first)&&panels(first.origin)[first.panel];
     const destination=panel?(panel.id||sourceLabel(first.origin))+' · '+panel.title:unmatchedTitle();
     const sample=(first?.note||first?.quote||first?.key||'').slice(0,96);
     return (old?T('This legacy file has no archive ID. ','旧版文件没有档案 ID。'):'')+
@@ -520,7 +666,8 @@ const overview=(()=>{
   // Compare both directions, even if the original was subsequently deleted.
   const family=n=>n.versionOf||n.id;
   const sameVersion=(a,b)=>!!a.id&&family(a)===family(b)&&content(a)===content(b);
-  const usedToMatch=(a,b)=>a.priorAnchors?.some(anchor=>content({...a,...anchor})===content(b));
+  const usedToMatch=(a,b)=>a.priorAnchors?.some(anchor=>content({...a,...anchor,panelId:anchor.panelId,blockTag:anchor.blockTag,tagIndex:anchor.tagIndex})===content(b))||
+    a.reattached&&!b.reattached&&a.legacyKey===b.legacyKey&&a.origin===b.origin&&a.kind===b.kind&&a.note===b.note;
   function reconcile(existing,incoming){
     const notes=existing.slice(),extra=[],alternates=[];
     const ids=new Set(existing.map(n=>n.id).filter(Boolean));
@@ -529,7 +676,11 @@ const overview=(()=>{
     // Exact identities take precedence over anonymous matches. Adopt an ID
     // once so later files cannot repeatedly claim the same anonymous record.
     for(const n of incoming){
-      if(n.id&&ids.has(n.id))continue;
+      if(n.id&&ids.has(n.id)){
+        const i=existing.findIndex(e=>e.id===n.id);
+        if(usedToMatch(n,existing[i])&&!usedToMatch(existing[i],n))notes[i]=n;
+        continue;
+      }
       const alternate=n.id&&existing.find(e=>sameVersion(e,n));
       if(alternate){
         alternates.push([alternate,n]);
@@ -550,12 +701,12 @@ const overview=(()=>{
     const conflicts=new Map(),local=new Map(existing.filter(n=>n.id).map(n=>[n.id,n]));
     for(const entry of incoming){
       const current=local.get(entry.id);
-      if(!current||content(current)===content(entry))continue;
+      if(!current||content(current)===content(entry)||usedToMatch(current,entry)||usedToMatch(entry,current))continue;
       // A previous "keep both" assigned a fresh ID to this exact version.
       if(existing.some(n=>sameVersion(n,entry)))continue;
       conflicts.set(entry.id,entry);
     }
-    const describe=n=>[sourceLabel(n.origin),panels(n.origin)[n.panel].title,tag(n.kind),
+    const describe=n=>[sourceLabel(n.origin),panelLabel(n),tag(n.kind),
       n.legacyKey,n.quote&&'#'+(n.occurrence+1)+' '+n.quote,n.note].filter(Boolean).join(' · ');
     const lines=[];
     for(const [id,n] of conflicts){
@@ -569,6 +720,7 @@ const overview=(()=>{
     try{
       const data=JSON.parse((typeof file==='string'?file:await file.text()).replace(/^\uFEFF/,''));
       const old=data.format===oldFormat;
+      if(data.asks!==undefined)valid(validateOverviewAnswers(data.asks));
       const incoming=old?fromLegacy(data):parseBackup(data);
       const baseline=latest();
       const {conflicts,summary}=compareVersions(baseline.notes,incoming.notes);
@@ -580,15 +732,9 @@ const overview=(()=>{
       const localOnly=additions(incoming.notes.filter(n=>n.legacyKey),baseline.notes.filter(n=>n.legacyKey));
       const unmatched=additions([...attached(localOnly),...retained],incoming.unmatched);
       if(!status.isConnected)return;
-      let changed=0;
-      for(const origin of new Set(extra.map(n=>n.origin))){
-        panels(origin).forEach((p,i)=>{
-          const marks=extra.filter(n=>n.origin===origin&&n.panel===i&&n.quote);
-          if(!marks.length)return;
-          const targets=blocks(markdown(p.text));
-          changed+=marks.filter(n=>!targets.some(t=>n.quote===t.quote&&n.occurrence===t.occurrence)).length;
-        });
-      }
+      const {detached}=feedback([...extra,...conflicts.values()]);
+      const changed=detached.filter(located).length;
+      const unknown=detached.length-changed;
       const count=extra.length+unmatched.length;
       const message=conflicts.size?
         T('Choose how to handle conflicting versions below. Import will also load display settings and '+count+' other new entries.',
@@ -599,8 +745,14 @@ const overview=(()=>{
       const warning=changed?T(' '+changed+' marks no longer match the text. Their quotes will remain in Notes.',
         '其中 '+changed+' 条标注未匹配到原段落，原引文将保留在批注中。'):'';
       const check=old||!verifySource(data)?legacyPreview(incoming,old):'';
+      const review=unknown?T(' '+unknown+' entries have only an old position or lack a unique matching panel ID. Check and attach them manually.',
+        ' '+unknown+' 条批注仅有旧序号，或面板 ID 无法唯一匹配。请核对后手动关联。'):'';
+      const detachedAnswers=data.asks===undefined?0:unmatchedOverviewAnswers(data.asks);
+      const includesAnswers=data.asks===undefined?'':T(' Includes answers. Existing answers to the same questions will be updated.',
+        ' 包含答题记录，已有同题答案将更新。')+(detachedAnswers?
+          T(' Unmatched answers kept in backup only: ',' 未匹配的答案仅保留在备份中，共 ')+detachedAnswers:'');
       let choice='both';
-      ask(T('Import notes?','导入批注？'),check+message+warning+missing+summary,
+      ask(T('Import notes?','导入批注？'),check+message+warning+review+missing+includesAnswers+summary,
         T('Import','导入'),async()=>{
           const saved=await changeNotes(current=>{
             // The decision applies only to the versions the user inspected.
@@ -620,7 +772,8 @@ const overview=(()=>{
               '其他标签页已更新批注，本次未导入。请重新预览文件。'));
             return;
           }
-          if(old){source='original';index=extra[0]?.panel??0}
+          if(data.asks!==undefined)importOverviewAnswers(data.asks);
+          if(old){source='original';index=extra.find(located)?.panel??0}
           savePreferences();draw();
         });
       if(conflicts.size){
@@ -638,13 +791,15 @@ const overview=(()=>{
     const {kind,note,key}=entry,origin=legacy?'original':entry.origin;
     const choices=[],labels=[['',T('Choose a destination','选择关联位置')]];
     panels(origin).forEach((p,panel)=>{
-      const targets=kind==='comment'?[{quote:'',occurrence:0}]:blocks(markdown(p.text)).filter(b=>b.quote);
-      targets.forEach(({quote,occurrence},i)=>{
-        labels.push([String(choices.length),p.title+(quote?' · '+(i+1)+' · '+quote:'')]);
-        const base=legacy?{origin,kind,note,legacyKey:key}:entry;
-        const next={...base,panel,quote,occurrence};
-        if(!legacy&&!entry.id&&entry.quote){
-          const anchor={panel:entry.panel,quote:entry.quote,occurrence:entry.occurrence};
+      if(origin==='original'&&panelIds.get(p.id)!==panel)return;
+      const targets=kind==='comment'?[{quote:'',occurrence:0}]:blocks(articleFor(p)).filter(b=>b.quote);
+      targets.forEach(({quote,occurrence,blockTag,tagIndex},i)=>{
+        labels.push([String(choices.length),(p.id?p.id+' · ':'')+p.title+(quote?' · '+(i+1)+' · '+quote:'')]);
+        const base=legacy?{origin,kind,note,legacyKey:key,reattached:true}:entry;
+        const next={...base,...panelRef(origin,panel),quote,occurrence,...typedAnchor({blockTag,tagIndex})};
+        if(!legacy){
+          const anchor={panel:entry.panel,quote:entry.quote,occurrence:entry.occurrence,...typedAnchor(entry)};
+          if(entry.panelId!==undefined)anchor.panelId=entry.panelId;
           next.priorAnchors=[...entry.priorAnchors??[],anchor];
         }
         choices.push(next);
@@ -665,7 +820,7 @@ const overview=(()=>{
       if(!saved)notice(conflictHint());
     });
     apply.disabled=true;
-    editor.replaceChildren(heading('editor',tag(kind),key||entry.quote,closeEditor),el('div','modalBody field',el('p','',note),select),
+    editor.replaceChildren(heading('editor',tag(kind),key||entry.quote||panelLabel(entry),closeEditor),el('div','modalBody field',el('p','',note),select),
       el('div','modalFoot',btn('outline',T('Cancel','取消'),closeEditor),apply));
     editor.showModal();
   }
@@ -678,6 +833,26 @@ const overview=(()=>{
       const card=el('div','ovNote',el('strong','',tag(kind)),el('p','ovQuote',key),el('p','',note));
       card.dataset.kind=kind;
       card.append(btn('readLink',T('Attach','关联'),()=>attach(entry,true)));
+      area.append(card);
+    }
+    return area;
+  }
+  function unassignedNotes(notes){
+    const area=el('section','ovUnmatched',el('h3','',detachedTitle()+' · '+notes.length),
+      el('small','',T('An old position or ambiguous panel ID cannot identify a panel. Check each entry before attaching it.',
+        '仅凭旧序号或重复、已移除的面板 ID 无法确定归属。请逐条核对后关联。')));
+    for(const entry of notes){
+      const card=el('div','ovNote',el('strong','',tag(entry.kind)+' · '+panelLabel(entry)));
+      card.dataset.kind=entry.kind;
+      if(entry.quote)card.append(el('p','ovQuote',entry.quote));
+      if(entry.note)card.append(el('p','',entry.note));
+      const remove=()=>ask(T('Delete this entry?','删除这条批注？'),entry.note||entry.quote,T('Delete','删除'),async()=>{
+        const saved=await replaceNote(entry,null);
+        draw(false);
+        if(!saved)notice(conflictHint());
+      });
+      card.append(el('div','ovTools',btn('readLink',T('Attach','关联'),()=>attach(entry,false)),
+        btn('readLink',T('Delete','删除'),remove)));
       area.append(card);
     }
     return area;
@@ -720,7 +895,7 @@ const overview=(()=>{
       state.scheme,v=>{state.scheme=v;savePreferences();paint()}));
     const tabs=el('nav','ovTabs');
     tabs.setAttribute('aria-label',T('Panels','概览面板'));
-    const entries=i=>state.notes.filter(n=>n.origin===source&&n.panel===i);
+    const entries=i=>state.notes.filter(n=>located(n)&&n.origin===source&&n.panel===i);
     list.forEach((p,i)=>{
       const tab=btn('',p.title,()=>{index=i;showAll=false;draw();page.querySelector('.ovTabs [aria-pressed=true]').focus({preventScroll:true})});
       tab.setAttribute('aria-pressed',!showAll&&i===index);
@@ -733,7 +908,8 @@ const overview=(()=>{
     const reply=btn('ovPrimary',T('Review all notes','汇总批注')+' · '+total,
       ()=>showCopy(T('Reply Markdown','回复 Markdown'),compose(),[
         T('By source and panel','按来源与面板分组'),T('Classic · comments and annotations','旧版 · 评论与标注分组'),classicReply]),'topics');
-    reply.disabled=!total;
+    const changed=()=>{reply.disabled=!total&&!answers().length};
+    changed();
     const copySource=()=>{
       const raw=source==='original'&&imported.source;
       showCopy(T('Source Markdown','源稿 Markdown'),raw||list.map(p=>'# '+p.title+'\n\n'+p.text).join('\n\n'),raw&&[
@@ -742,11 +918,23 @@ const overview=(()=>{
     };
     const file=el('input');file.type='file';file.accept='.json,application/json';file.hidden=true;
     file.onchange=()=>{importFile(file.files[0],status);file.value=''};
-    const extras=el('div','ovTools ovExtra',btn('readLink',T('Print all','打印全部'),()=>window.print()),
-      btn('readLink',T('Print with annotations','带标注打印'),printMarked),
+    const exportNotes=()=>{
+      const data=latest();
+      const asks=typeof exportOverviewAnswers==='function'?exportOverviewAnswers():undefined;
+      saveText('interview-atlas-notes.json',JSON.stringify({...data,asks},null,2),'application/json');
+    };
+    const extras=el('div','ovTools ovExtra',btn('readLink',T('Print all','打印全部'),()=>printBoard(state.printMarks)),
+      btn('readLink',T('Print with annotations','带标注打印'),()=>printBoard(true)),
       btn('readLink',T('Copy source','复制源稿'),copySource,'transcript'),
-      btn('readLink',backupName(),()=>saveText('interview-atlas-notes.json',JSON.stringify(latest(),null,2),'application/json'),'download'),
+      btn('readLink',backupName(),exportNotes,'download'),
       btn('readLink',T('Import notes JSON','导入批注 JSON'),()=>file.click()),file);
+    if(imported){
+      extras.append(dropdown(T('On reopen','重新打开时'),[
+        ['original',T('Use original theme','使用原稿主题')],['remember',T('Remember theme','记住主题')]],
+        state.rememberTheme?'remember':'original',value=>{state.rememberTheme=value==='remember';savePreferences();paint()}),
+        dropdown(T('Default print','默认打印'),[['clean',T('Clean copy','净稿')],['marked',T('Include annotations','保留标注')]],
+          state.printMarks?'marked':'clean',value=>{state.printMarks=value==='marked';savePreferences();paint();preparePrint()}));
+    }
     const more=btn('readLink ovMore',T('More','更多操作'),()=>{expanded=!expanded;toggle()},'down');
     const toggle=()=>{more.setAttribute('aria-expanded',expanded);root.classList.toggle('ovExpanded',expanded)};
     toggle();
@@ -764,49 +952,57 @@ const overview=(()=>{
     if(previous)root.append(el('div','ovTools',el('small','',T('An older copy is stored for this path. Check the source before importing.',
       '此路径有旧版批注，导入前请核对来源。')),btn('readLink',T('Review saved notes','核对旧版批注'),()=>importFile(previous,status))));
     if(state.unmatched.length)root.append(unmatchedNotes());
+    const unassigned=state.notes.filter(n=>!located(n));
+    if(unassigned.length)root.append(unassignedNotes(unassigned));
     const board=el('div',showAll?'ovAll':'');
-    // Ctrl+P and Print all only see the clean source. Add matched annotations
-    // for one explicit print action and remove them even if printing fails.
+    // Ctrl+P uses the selected default. Only matched marks enter the print
+    // tree, never panel comments, controls or detached quotes.
     const print=el('section','ovPrint',el('h1','',sections().overview),el('small','',snapshotLabel(source==='original')));
-    function printMarked(){
-      try{
-        print.querySelectorAll('article').forEach((article,panel)=>{
-          const notes=entries(panel).filter(n=>n.kind!=='comment');
-          if(!notes.length)return;
-          for(const {node,quote,occurrence} of blocks(article)){
-            const matches=notes.filter(n=>n.quote===quote&&n.occurrence===occurrence);
-            if(!matches.length)continue;
-            const inline=el('span','ovPrintMarks');
-            for(const n of matches)inline.append(el('span','',markLabel(n)));
-            if(node.localName==='table')node.parentElement.after(inline);
-            else node.append(inline);
-          }
-        });
-        window.print();
-      }finally{print.querySelectorAll('.ovPrintMarks').forEach(n=>n.remove())}
+    const printTargets=[];
+    function preparePrint(marked=state.printMarks){
+      print.querySelectorAll('.ovPrintMarks').forEach(n=>n.remove());
+      if(!marked)return;
+      for(const {node,matches} of printTargets){
+        const inline=el('span','ovPrintMarks');
+        for(const n of matches)inline.append(el('span','',markLabel(n)));
+        if(node.localName==='table')node.parentElement.after(inline);
+        else node.append(inline);
+      }
+    }
+    function printBoard(marked){
+      preparePrint(marked);
+      try{window.print()}finally{preparePrint()}
     }
     list.forEach((p,i)=>{
-      const article=markdown(p.text);
+      const article=articleFor(p),panelNotes=entries(i);
+      if(panelNotes.length)for(const block of blocks(article)){
+        const matches=panelNotes.filter(n=>n.kind!=='comment'&&matchesBlock(n,block));
+        if(matches.length)printTargets.push({node:block.node,matches});
+      }
       for(const link of article.querySelectorAll('button,a'))link.replaceWith(link.textContent);
+      if(source==='original'&&typeof setupOverviewExtras==='function')setupOverviewExtras(article,p,true,changed);
       print.append(el('h2','',p.title),article);
-      if(showAll||i===index)board.append(panelBody(p,i,entries(i)));
+      if(showAll||i===index)board.append(panelBody(p,i,panelNotes,changed));
     });
+    preparePrint();
     root.append(board);
     if(source==='original')appendOverviewCredits(root);
     page.append(root,print);
   };
-  function panelBody(current,panel,panelNotes){
-    const article=markdown(current.text),targets=new Map();
+  function panelBody(current,panel,panelNotes,changed){
+    const article=articleFor(current),targets=new Map();
+    const identifiable=source==='current'||panelIds.get(current.id)===panel;
     for(const block of blocks(article)){
-      if(!block.quote)continue;
-      const {node,quote,occurrence}=block;
-      const matches=panelNotes.filter(n=>n.quote===quote&&n.occurrence===occurrence);
+      if(!block.quote||!identifiable)continue;
+      const {node,quote}=block;
+      const matches=panelNotes.filter(n=>matchesBlock(n,block));
       const add=named(btn('ovMark',matches.length?String(matches.length):'',()=>annotate(block,null,panel,add),matches.length?null:'add'),
         T('Annotate paragraph','标注段落')+' · '+quote.slice(0,36));
       const wrap=node.localName==='table'?node.parentElement:node;
       wrap.classList.add('ovBlock');
       wrap.onclick=event=>{
-        if(!state.marking||event.target.closest('button,a,input,select,textarea')||!window.getSelection().isCollapsed)return;
+        if(!state.marking||event.target.closest('button,a,input,select,textarea,label,[data-ov-interactive]')||!window.getSelection().isCollapsed)return;
+        event.stopPropagation();
         annotate(block,matches[0],panel,add);
       };
       if(matches.length)wrap.dataset.kind=matches[0].kind;
@@ -823,11 +1019,14 @@ const overview=(()=>{
         else wrap.append(inline);
       }
     }
+    if(source==='original'&&typeof setupOverviewExtras==='function')setupOverviewExtras(article,current,false,changed);
     const addComment=btn('ovPrimary',T('Add comment','添加评论'),()=>annotate(null,null,panel,addComment),'answer');
+    addComment.disabled=!identifiable;
     addComment.dataset.ovFocus=panel+'-comment';
     const side=el('aside','ovAside',el('div','ovHead',el('h3','',T('Notes','批注')+' · '+panelNotes.length),
       addComment));
-    if(!panelNotes.length)side.append(el('p','ovEmpty',T('Click a paragraph to annotate it. Use + to add another note.',
+    if(!identifiable)side.append(el('p','',T('A unique panel ID is required to save notes.','面板 ID 缺失或重复，无法确认批注归属。')));
+    else if(!panelNotes.length)side.append(el('p','ovEmpty',T('Click a paragraph to annotate it. Use + to add another note.',
       '点击段落即可添加或编辑标注。点击 + 追加一条。')));
     for(const n of panelNotes)side.append(noteCard(n,targets.get(n),addComment));
     [article.querySelectorAll('.ovMark'),article.querySelectorAll('.ovInline button'),side.querySelectorAll('.ovEdit')]

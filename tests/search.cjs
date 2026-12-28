@@ -61,6 +61,25 @@ async function check() {
     const count = async n => assert.equal(await page.innerText(".matchCount"), "Matching sessions · " + n);
     const cards = page.locator(".questionList details");
     const open = page.locator(".questionList details[open]");
+    // A committed IME candidate can have its last input while composing.
+    // Chromium sends compositionend after it, without a subsequent keystroke.
+    const ime = await page.context().newCDPSession(page);
+    const localized = structuredClone(payload);
+    localized.sessions[0].cards[0].q = "栽树的季节";
+    const imePath = path.join(output, "ime.html");
+    fs.writeFileSync(imePath, html.replace(original, () => JSON.stringify(localized)));
+    for (const route of ["home","bank"]) {
+      await page.goto(pathToFileURL(imePath).href+"#"+route);
+      await page.locator(route==="home"?".quickSearch input":"#search").first().focus();
+      await ime.send("Input.imeSetComposition", {text:"za",selectionStart:2,selectionEnd:2});
+      await page.waitForTimeout(220);
+      assert.equal(await activeMode(),route);
+      await ime.send("Input.insertText",{text:"栽树"});
+      await page.waitForFunction(()=>document.querySelector("#content .question")?.textContent.includes("栽树"));
+      assert.equal(await activeMode(),"bank");
+      assert.equal(await page.locator("#choices .choice").count(),1);
+    }
+    await ime.detach();
     // Cross both page boundaries and keep the legacy first batch open.
     const large = structuredClone(payload);
     large.legacy = null;
@@ -144,6 +163,9 @@ async function check() {
     await pressed("Keep filters");
     assert.equal(await page.innerText(".question"), "Which checks?");
     await query("manifest");
+    await pressed("Search all");
+    await pressed("Cards · 1");
+    await button("Keep filters").click();
     await pressed("Cards · 0");
     await button("Search all").click();
     await pressed("Cards · 1");
@@ -151,6 +173,39 @@ async function check() {
     assert.match(await page.innerText("#reader .modalBody"), /Cedar original/);
     await page.keyboard.press("Escape");
     await page.locator("#reader").waitFor({state:"hidden"});
+    await page.click("#clear");
+    await input("Topics").selectOption("Testing");
+    await button("Read multiple").click();
+    await query("the manifest");
+    await pressed("Search all");
+    await pressed("Read multiple");
+    assert.equal(await cards.count(), 1);
+    assert.equal(await cards.first().locator(".answer").innerText(), "The manifest.");
+    await cards.first().locator(".keyline .readLink").first().click();
+    await page.waitForSelector(".reviewDirectory");
+    await page.goBack();
+    await pressed("Read multiple");
+    await pressed("Search all");
+    assert.equal(await page.inputValue("#search"), "the manifest");
+    await button("Cards · 1").click();
+    await button("Keep filters").click();
+    await query("which files");
+    await pressed("Keep filters");
+    await pressed("Cards · 0");
+    await page.click("#clear");
+    assert.equal(await input("Topics").inputValue(), "Testing");
+    assert.equal(await input("Category").inputValue(), "fundamentals");
+    await pressed("Cards · 1");
+    await query("manifest");
+    await input("Category").selectOption("coding");
+    await pressed("Keep filters");
+    await pressed("Cards · 0");
+    await page.click("#clear");
+    await input("Category").selectOption("fundamentals");
+    await input("Self-rating").selectOption("unknown");
+    await query("manifest");
+    await pressed("Keep filters");
+    await pressed("Cards · 0");
     await page.click("#reset");
     for (const keyword of ["2026-10-01", "Cedar", "manifest", "rollout", "C++", "Migration", "Which tree?"]) {
       await query(keyword);

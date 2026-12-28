@@ -137,6 +137,70 @@ class Migration(unittest.TestCase):
         self.assertIn("migrate", self.invoke("build", more, "--reuse", self.dest, "-o", out, fails=True))
         self.assertFalse(out.exists())
 
+    def test_reuse_checks_identities_even_for_equal_size_replacement(self):
+        original, changed = self.base / "all", self.base / "partial"
+        for root, names in [(original, ("rose", "oak")), (changed, ("rose", "fern"))]:
+            for name in names:
+                save(root / (name + ".txt"), "Q: What changed?\nA: We added a queue.")
+        args = ("migrate", self.source, "-o", self.dest, "--add", original)
+        self.invoke(*args)
+        before = payload(self.dest)
+        target = self.base / "again"
+        rebuild = ("migrate", self.source, "-o", target, "--reuse", self.dest)
+        for extra, count in [((), 2), (("--add", changed), 1)]:
+            result = self.invoke(*rebuild, *extra, fails=True)
+            self.assertIn("--add", result)
+            self.assertIn(f"omit {count} ", result)
+            self.assertFalse(target.exists())
+        self.invoke(*rebuild, "--add", original)
+        self.assertEqual(payload(target)["sessions"], before["sessions"])
+        smaller = self.base / "smaller"
+        self.invoke("migrate", self.source, "-o", smaller, "--reuse", target, "--allow-omissions")
+        self.assertEqual(len(payload(smaller)["sessions"]), 1)
+        self.assertEqual(payload(self.dest), before)
+        self.invoke("verify", target, "--source", self.source)
+
+    def test_nested_structure_in_both_script_free_entries(self):
+        save(self.source / "面试复练概览.html",
+             '<section class="am-panel" id="panel-A"><h2>Garden</h2>'
+             '<ul><li>Outer<ul><li>Inner</li></ul></li></ul>'
+             '<blockquote><p>Quote 1</p><p>Quote 2</p></blockquote>'
+             '<p>Literal **stars**</p></section>')
+        self.invoke("migrate", self.source, "-o", self.dest)
+        for page in ["index.html", "面试复练概览.html"]:
+            body = (self.dest / page).read_text(encoding="utf-8")
+            self.assertIn("<li>Outer<ul><li>Inner</li></ul></li>", body)
+            self.assertIn("<blockquote><p>Quote 1</p><p>Quote 2</p></blockquote>", body)
+            self.assertIn("<p>Literal **stars**</p>", body)
+
+    def test_balanced_and_escaped_links_survive_without_enabling_unknown_targets(self):
+        save(self.source / "more" / "x(1).txt", "fixture")
+        save(self.source / "more" / "x(5.txt", "fixture")
+        save(self.source / "more" / "x(1(2)).txt", "fixture")
+        save(self.source / "notes" / "review42.md",
+             r"[one](../more/x(1).txt) [two](../more/x\(1\).txt) "
+             r"[three](../more/x(1(2)).txt) [absent](../more/missing(1).txt) "
+             r"[web](https://example.org/(1)) [bad](unbalanced(1)")
+        save(self.source / "复练清单.md", '[four](more/x(1).txt) [five](more/x(1).txt "hint") '
+             '[six](<more/x(5.txt>) [gone](removed(1).txt)')
+        save(self.source / "面试复练概览.html",
+             '<section class="am-panel" id="panel-A"><p><a href="more/x(1).txt">five</a><a href="absent.txt">gone</a></p></section>')
+        self.invoke("migrate", self.source, "-o", self.dest)
+        data = payload(self.dest)
+        history = data["legacy"]
+        doc = data["sessions"][0]["reviewText"]
+        keys = re.findall(r"#ref=([0-9a-f]+)", doc)
+        self.assertEqual([history["refs"][key]["file"] for key in keys],
+                         ["more/x(1).txt", "more/x(1).txt", "more/x(1(2)).txt"])
+        self.assertNotIn("https:", doc)
+        self.assertEqual(history["inert"], 5)
+        self.assertEqual(json.loads((self.dest / "01-sources/migration.json").read_text())["inert"], 5)
+        self.assertEqual(history["checklist"].count("#ref=" + keys[0]), 2)
+        last = re.findall("#ref=([0-9a-f]+)", history["checklist"])[-1]
+        self.assertEqual(history["refs"][last]["file"], "more/x(5.txt")
+        self.assertIn("#ref=" + keys[0], history["checklist"])
+        self.assertIn("#ref=" + keys[0], history["overview"]["panels"][0]["text"])
+
     def test_modified_snapshot_or_changed_source_fails_verification(self):
         self.invoke("migrate", self.source, "-o", self.dest)
         save(self.source / "other.txt", "New input")

@@ -34,11 +34,12 @@ function exportBoardNotes(){
   try {
     const reply=JSON.parse(localStorage.getItem('am-reply:'+location.pathname)||'{}');
     const marks=JSON.parse(localStorage.getItem('am-remark:'+location.pathname)||'[]');
-    const comments=reply.comments||{};
-    if(!Object.values(comments).some(Boolean)&&!marks.length){
+    const comments=reply.comments||{},asks=reply.asks||{};
+    if(!Object.values(comments).some(Boolean)&&!marks.length&&!Object.keys(asks).length){
       alert('当前旧页面没有已保存的批注。No saved notes on this page.');return;
     }
     const data={format:'interview-atlas-legacy-notes-v1',comments,marks};
+    if(Object.keys(asks).length)data.asks=asks;
     const link=document.createElement('a');
     link.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
     link.download='legacy-notes.json';document.body.append(link);link.click();link.remove();

@@ -170,10 +170,10 @@ async function check() {
     panels[1].legacyKeys = ["B|table|Removed", "B|p|Quote B"];
     panels[2].legacyKeys = ["C|p|Different passage"];
     panels[3].legacyKeys = panels[4].legacyKeys = ["ambiguous"];
-    const fixture = (panels,source) => fs.readFileSync(file("out/index.html"), "utf8").replace(
+    const fixture = (panels,source,settings={}) => fs.readFileSync(file("out/index.html"), "utf8").replace(
       /(<script type="application\/json" id="atlas">)(.*?)(<\/script>)/s,
       (_, before, json, after) => before + JSON.stringify({...JSON.parse(json),
-        legacy:{overview:{panels,source}}}).replace(/</g, "\\u003c") + after);
+        legacy:{overview:{panels,source,...settings}}}).replace(/</g, "\\u003c") + after);
     const html = fixture(panels,"Saved source");
     fs.writeFileSync(file("original.html"), html);
     await open("original.html");
@@ -210,6 +210,8 @@ async function check() {
     assert.equal(migrated.unmatched.length, 5);
     await click("Review all notes · 7");
     assert.match(await page.inputValue("#reader textarea"), /Unknown panel.*Orphan.*Moved.*Unclear/s);
+    await page.selectOption("#reader select","alternate");
+    assert.doesNotMatch(await page.inputValue("#reader textarea"), /Unknown panel|Orphan|Moved|Unclear/);
     await page.keyboard.press("Escape");
     await reloadBoard();
     await page.click("#translate");
@@ -474,6 +476,190 @@ async function check() {
     await page.selectOption("#reader select","alternate");
     assert.match(await page.inputValue("#reader textarea"),/"A{59}…".*"Middle".*"Last"/s);
     await page.keyboard.press("Escape");
+    // Original-browser keys are built from DOM text, before any Markdown
+    // conversion. Exercise the actual Python parser and both JSON formats.
+    const fruit="P".repeat(79)+"🍐";
+    const originalBlocks=[
+      ["A","p","Garden open"],["A","li","One"],["A","li","Two"],
+      ["B","p","Check"],["B","li","Repeat"],["B","li","Repeat"],["B","li","Finish"],
+      ["C","table","Soil Clay","<tr><th>Soil</th><th>Clay</th></tr>"],["C","p","Table end"],
+      ["D","p",fruit],["D","p","inlinebreaks","inline<br>breaks"],["D","h3","Subtitle"],
+      ["D","blockquote","Block"],["D","pre","Code example","Code\n  example"],
+      ["E","p","Home"],["E","p","Count"],["E","p","End"],["E","p","1. Ordinary"],["E","p","Literal **text**"]
+    ];
+    const parseOriginal = (name,bodies)=>{
+      const source=Object.entries(bodies).map(([id,body])=>
+        '<section class="am-panel" id="panel-'+id+'"><h2>Panel '+id+'</h2>'+body+'</section>').join("");
+      const doc='<html data-theme="shadcn" data-mode="auto">'+source+'</html>';
+      const parsed=JSON.parse(execFileSync(process.env.PYTHON || "python",["-B","-X","utf8","-c",[
+        "from interview_atlas.legacy_pages import BoardParser","import json, sys",
+        "p=BoardParser(lambda label, href: label)","p.feed(sys.stdin.read())","print(json.dumps(p.board()))"
+      ].join("\n")],{encoding:"utf8",input:doc}));
+      fs.writeFileSync(file(name),fixture(parsed.panels,parsed.source,parsed));
+    };
+    const original = (name,order,replace=false)=>parseOriginal(name,Object.fromEntries(Array.from(order,id=>{
+      const body=originalBlocks.filter(([panel])=>panel===id).map(([,tag,text,html])=>
+        "<"+tag+">"+(html??text)+"</"+tag+">").join("");
+      return [id,replace?body.replace("Garden open","Garden closed"):body];
+    })));
+    const occurrences=new Map();
+    const browserBackup={format:legacy.format,comments:{A:"Comment on A"},marks:originalBlocks.map(([panel,tag,text],i)=>{
+      const base=panel+"|"+tag+"|"+text.slice(0,80),n=occurrences.get(base)??0;
+      occurrences.set(base,n+1);
+      return {key:base+(n?"\t"+n:""),kind:"keep",note:"Entry "+i+"."};
+    })};
+    original("template.html","ABCDE");
+    await openTest("template.html");
+    await upload(browserBackup);await click("Import","#confirm");
+    const templateBackup=await exportNotes();
+    assert.equal(templateBackup.notes.length,20);
+    assert.deepEqual(templateBackup.unmatched,[]);
+    assert.deepEqual(templateBackup.notes.slice(1).map(n=>n.legacyKey),browserBackup.marks.map(n=>n.key));
+    const recovered=[9,10,11,12,13,17,18].map(i=>browserBackup.marks[i]);
+    const quarantined={...templateBackup,notes:[],unmatched:recovered};
+    await upload(quarantined);assert.match(await importPreview.innerText(),/Add 0 /);await click("Import","#confirm");
+    assert.deepEqual(await exportNotes(),templateBackup);
+    const theme=page.getByLabel("Theme",{exact:true});
+    const appearance=page.getByLabel("Appearance",{exact:true});
+    await theme.selectOption("blueprint");await appearance.selectOption("dark");
+    await openTest("template.html");
+    assert.equal(await theme.inputValue(),"shadcn");
+    assert.equal(await appearance.inputValue(),"auto");
+    assert.equal(await page.locator(".ovInline button").count(),19);
+    for(const [i,[panel,tag]] of originalBlocks.entries()){
+      const note=page.locator(".ovBody").nth("ABCDE".indexOf(panel)).locator(".ovInline button").filter({hasText:"Entry "+i+"."});
+      assert.equal(await note.count(),1);
+      if(tag!=="table")assert.equal(await note.evaluate(n=>n.closest("[data-ov-block]").localName),tag);
+    }
+    assert(await page.locator(".ovReading").getByText("Literal **text**",{exact:false}).count());
+    await click("Review all notes · 20");
+    await page.selectOption("#reader select","alternate");
+    assert.match(await page.inputValue("#reader textarea"),/"Soil Clay".*Lines starting with ">"/s);
+    await page.keyboard.press("Escape");
+    await page.emulateMedia({media:"print"});
+    assert.equal(await page.locator(".ovPrintMarks>span:visible").count(),19);
+    assert.doesNotMatch(await page.locator("body").innerText(),/Comment on A|Copy code/);
+    await page.emulateMedia({media:"screen"});
+    await page.getByLabel("Default print",{exact:true}).selectOption("clean");
+    await page.getByLabel("On reopen",{exact:true}).selectOption("remember");
+    await theme.selectOption("paper");await appearance.selectOption("dark");
+    await openTest("template.html");
+    assert.equal(await theme.inputValue(),"paper");assert.equal(await appearance.inputValue(),"dark");
+    assert.equal(await page.locator(".ovPrintMarks").count(),0);
+    original("modified.html","CBADE",true);
+    await openTest("modified.html");await upload(templateBackup);
+    assert.match(await importPreview.innerText(),/1 marks no longer match/);
+    await click("Import","#confirm");
+    assert.equal(await page.locator(".ovInline button").count(),18);
+    await click("Review all notes · 20");
+    const split=(await page.inputValue("#reader textarea")).split("## Unmatched notes");
+    assert.doesNotMatch(split[0],/Garden open/);assert.match(split[1],/Garden open.*Entry 0\./s);
+    await page.selectOption("#reader select","alternate");
+    const current=await page.inputValue("#reader textarea");
+    assert.match(current,/A · Panel A.*Comment on A/s);
+    assert.doesNotMatch(current,/Garden open|Entry 0\./);
+    await page.keyboard.press("Escape");
+    await click("Attach");
+    const destination=await page.locator("#editor option").filter({hasText:"Garden closed"}).getAttribute("value");
+    await page.selectOption("#editor select",destination);await click("Attach","#editor");
+    for(const copy of [browserBackup,templateBackup,await exportNotes()]){
+      await upload(copy);assert.match(await importPreview.innerText(),/Add 0 /);await click("Import","#confirm");
+      assert.equal(await page.locator(".ovInline button").count(),19);
+      assert.equal((await exportNotes()).notes.length,20);
+    }
+    await click("Review all notes · 20");
+    await page.selectOption("#reader select","alternate");
+    assert.match(await page.inputValue("#reader textarea"),/Garden closed.*Entry 0\./s);
+    await page.keyboard.press("Escape");
+    original("recovered.html","ABCDE");
+    await openTest("recovered.html");await upload(quarantined);await click("Import","#confirm");
+    assert.equal(await page.locator(".ovInline button").count(),7);
+    assert.equal(await page.locator(".ovUnmatched").count(),0);
+    await upload(browserBackup);await click("Import","#confirm");
+    assert.equal((await exportNotes()).notes.length,20);
+    // Equal text in a paragraph and a list item has opposite document
+    // occurrence indices after reordering. Both marks must follow their tag.
+    const sameP="<p>Shared</p>",sameLi="<ul><li>Shared</li></ul>";
+    const byTag=async()=>page.locator(".ovReading .ovInline button").evaluateAll(buttons=>
+      buttons.map(b=>[b.closest("[data-ov-block]").localName,b.textContent]));
+    const originals={format:legacy.format,comments:{},marks:["p","li"].map(tag=>
+      ({key:"A|"+tag+"|Shared",kind:"keep",note:"Imported "+tag}))};
+    parseOriginal("equal.html",{A:sameP+sameLi});await openTest("equal.html");
+    await upload(originals);await click("Import","#confirm");
+    const withTags=await exportNotes();
+    assert.deepEqual(withTags.notes.map(n=>[n.blockTag,n.tagIndex]),[["p",0],["li",0]]);
+    const noTags={...withTags,notes:withTags.notes.map(({blockTag,tagIndex,...n})=>n)};
+    for(const [i,first] of [originals,noTags,withTags].entries()){
+      const name="reversed-"+i+".html";
+      parseOriginal(name,{A:sameLi+sameP});await openTest(name);
+      for(const [j,pack] of [first,originals,withTags,noTags].entries()){
+        await upload(pack);
+        assert.match(await importPreview.innerText(),j===0?/Add 2 /:/Add 0 /);
+        await click("Import","#confirm");
+        assert.deepEqual(await byTag(),[["li","Keep · Imported li"],["p","Keep · Imported p"]]);
+      }
+      await openTest(name);
+      assert.equal((await exportNotes()).notes.length,2);
+    }
+    parseOriginal("native-equal.html",{A:sameP+sameLi});await openTest("native-equal.html");
+    await click("Annotate");
+    for(const tag of ["p","li"]){
+      await page.locator(".ovReading "+tag+" .ovMark").click();
+      await page.selectOption("#editor select","question");
+      await page.fill("#editor textarea","Native "+tag);await submit();
+    }
+    const direct=await exportNotes();
+    assert.deepEqual(direct.notes.map(n=>[n.blockTag,n.tagIndex]),[["p",0],["li",0]]);
+    parseOriginal("native-reversed.html",{A:sameLi+sameP});await openTest("native-reversed.html");
+    for(let i=0;i<2;i++){
+      await upload(direct);assert.match(await importPreview.innerText(),i===0?/Add 2 /:/Add 0 /);
+      await click("Import","#confirm");
+      assert.deepEqual(await byTag(),[["li","Question · Native li"],["p","Question · Native p"]]);
+    }
+    // The old reader indexed parent blocks first, including both headings
+    // inside a panel. It also allowed separate marks on each nested child.
+    const prefix="W".repeat(80);
+    parseOriginal("nested.html",{
+      A:"<p>Open</p><ol><li>First</li><li>Next</li></ol><h2>Subsection</h2><p>Before</p>"+
+        "<blockquote><p>Quote 1</p><p>Quote 2</p></blockquote><h1>Head inside</h1>"+
+        "<ul><li>Outer<ul><li>Inner</li></ul></li></ul>",
+      B:"<p>Check</p><ul><li>Repeat</li><li>Repeat</li><li>Finish</li></ul>",
+      C:"<table><tr><th>Soil</th><th>Clay</th></tr></table><p>Table end</p>",
+      D:"<p>"+prefix+"X</p><p>"+prefix+"Y</p>",
+      E:"<p>Home</p><p>Count</p><p>End</p>"
+    });
+    const keys=["A|p|Open","A|li|First","A|li|Next","A|h2|Subsection","A|p|Before",
+      "A|blockquote|Quote 1 Quote 2","A|p|Quote 1","A|p|Quote 2","A|h1|Head inside","A|li|Outer Inner",
+      "A|li|Inner","B|p|Check","B|li|Repeat","B|li|Repeat\t1","B|li|Finish","C|table|Soil Clay",
+      "C|p|Table end","D|p|"+prefix,"D|p|"+prefix+"\t1","E|p|Home","E|p|Count","E|p|End"];
+    const nested={format:legacy.format,comments:{A:"Panel comment"},marks:keys.map((key,i)=>
+      ({key,kind:["suggestion","keep","question","concern"][i%4],note:i===5?"":"Nested "+i+"."}))};
+    await openTest("nested.html");await upload(nested);await click("Import","#confirm");
+    await openTest("nested.html");
+    const tree=await exportNotes();
+    assert.deepEqual(tree.unmatched,[]);
+    assert.deepEqual(tree.notes.slice(1).map(n=>n.legacyKey),keys);
+    assert.equal(await page.locator(".ovReading .ovInline button").count(),22);
+    assert.equal(await page.locator(".ovReading>.ovHead h2").first().innerText(),"Panel A");
+    assert.match(await page.locator(".ovReading article h2>.ovInline").innerText(),/Nested 3\./);
+    assert.match(await page.locator(".ovReading article h1>.ovInline").innerText(),/Nested 8\./);
+    assert.equal(await page.locator(".ovReading blockquote>.ovInline").innerText(),"Keep");
+    assert.match(await page.locator(".ovReading li:has(li)>.ovInline").innerText(),/Nested 9\./);
+    await click("Annotate");
+    for(const [selector,quote,note] of [["blockquote p","Quote 1","Nested 6."],["li li","Inner","Nested 10."]]){
+      await page.locator(".ovReading "+selector).first().evaluate(node=>node.click());
+      assert.equal(await page.locator("#editor .modalHint").innerText(),quote);
+      assert.equal(await page.inputValue("#editor textarea"),note);
+      assert.equal(await page.inputValue("#editor select"),"question");
+      await page.keyboard.press("Escape");
+    }
+    await click("Review all notes · 23");await page.selectOption("#reader select","alternate");
+    assert.match(await page.inputValue("#reader textarea"),/A · Panel A.*"Subsection".*"Quote 1 Quote 2".*"Quote 1".*"Quote 2".*"Head inside".*"Outer Inner".*"Inner"/s);
+    await page.keyboard.press("Escape");
+    for(const pack of [nested,tree]){
+      await upload(pack);assert.match(await importPreview.innerText(),/Add 0 /);await click("Import","#confirm");
+    }
+    assert.equal((await exportNotes()).notes.length,23);
     await page.addInitScript(() => Object.defineProperty(window,"localStorage",{get(){throw new Error("denied")}}));
     await open("out/index.html");
     await add("Volatile");

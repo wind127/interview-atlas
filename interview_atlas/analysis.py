@@ -5,12 +5,18 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from datetime import date
 from dataclasses import dataclass
+from decimal import Decimal
 from functools import cached_property
 from statistics import median
 import html
 import re
 
 from .coaching import SLOTS, drill
+
+
+def replay_seconds(value):
+    """Preserve fractional cue times as plain decimals for both reader and Markdown."""
+    return str(int(value)) if value == int(value) else format(Decimal(str(value)), "f")
 
 
 def _plain(value):
@@ -205,7 +211,8 @@ class _Answer:
     def link(self, zh):
         ts = self.card.get("t", 0)
         timed = ts or any(r.get("end") for r in self.session.get("segments", ()))
-        label = f"{int(ts)//60:02d}:{int(ts)%60:02d}" if timed else ("原文" if zh else "Text")
+        fraction = replay_seconds(ts).lstrip("0123456789")
+        label = f"{int(ts)//60:02d}:{int(ts)%60:02d}{fraction}" if timed else ("原文" if zh else "Text")
         return dict(id=self.sid, t=ts, card=self.index,
                     label=f"{_short(self.session.get('name') or self.sid, 36)} · {label}")
 
@@ -213,7 +220,7 @@ class _Answer:
         link = self.link(zh)
         if not re.fullmatch("[0-9a-f]{12}", self.sid):
             return _md(link["label"])
-        return f"[{_md(link['label'])}](../index.html#id={self.sid}&t={int(link['t'])}&card={self.index})"
+        return f"[{_md(link['label'])}](../index.html#id={self.sid}&t={replay_seconds(link['t'])}&card={self.index})"
 
 
 # Phrases denote what was (or wasn't) visible in the answer, never a skills score.

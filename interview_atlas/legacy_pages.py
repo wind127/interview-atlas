@@ -8,6 +8,7 @@ import html
 import re
 
 from .incremental import digest
+from .legacy_widgets import Diagram, Question
 
 
 class References:
@@ -83,7 +84,8 @@ def _clean(value):
 
 
 def _literal(value):
-    return (html.escape(value, quote=False).replace("[", "&#91;").replace("]", "&#93;")
+    return (html.escape(value, quote=False).replace("*", "&#42;").replace(chr(96), "&#96;")
+            .replace("[", "&#91;").replace("]", "&#93;")
             .replace("!", "&#33;").replace("|", "&#124;").replace("\n", " "))
 
 
@@ -101,6 +103,12 @@ class BoardParser(HTMLParser):
         self.panels = []
         self.source = []
         self.capture_source = False
+        self.settings = {}
+        self.widget = self.math = self.diagram = None
+        self.lines = None
+        self.in_line = False
+        self.parents = []
+        self.depth = 0
         self.panel = self.block = self.href = None
         self.occurrences = Counter()
         self.skip = 0
@@ -115,6 +123,22 @@ class BoardParser(HTMLParser):
             self.skip += 1
         if self.skip:
             return
+        if tag == "html":
+            for key, valid in (("theme", ("shadcn", "blueprint", "paper")),
+                               ("mode", ("light", "dark", "auto"))):
+                if attrs.get("data-" + key) in valid:
+                    self.settings[key] = attrs["data-" + key]
+        if self.math:
+            if tag == self.math:
+                self.depth += 1
+            return
+        if self.widget:
+            if isinstance(self.widget, Question) and attrs.get("data-am-tex"):
+                self.widget.data(attrs["data-am-tex"])
+                self.math = tag
+                return
+            self.widget.start(tag, attrs)
+            return
         if self.panel is None and tag == "footer":
             self.footer = "am-colophon" in (attrs.get("class") or "").split()
         if self.footer and tag == "a":
@@ -124,14 +148,39 @@ class BoardParser(HTMLParser):
             self.capture_source = True
         if tag == "section" and "am-panel" in (attrs.get("class") or "").split():
             self.panel = dict(id=(attrs.get("id") or "").removeprefix("panel-"),
-                              title="", text="", legacyKeys=[])
+                              title="", text="", legacyKeys=[], legacyBlocks=[])
             self.panels.append(self.panel)
         if self.panel is None:
             return
+        classes = (attrs.get("class") or "").split()
+        if "am-ask" in classes:
+            self.widget = Question(tag, attrs)
+            return
+        if "am-diagram" in classes:
+            self.diagram = tag
+        if self.diagram and tag == "svg":
+            self.widget = Diagram(attrs)
+            return
         if tag in {"ol", "ul"}:
             self.ordered = tag == "ol"
-        if tag in ("p", "li", "table", "h2", "blockquote", "pre", "h3", "h4"):
-            self.block, self.raw, self.body = tag, [], []
+        if (tag in {"p", "li", "table", "h1", "h2", "blockquote", "pre",
+                    "h3", "h4", "h5", "h6", "dt", "dd", "figure"}
+                or "am-math-block" in classes):
+            if self.block in ("blockquote", "li", "dd", "figure", "div"):
+                self.parents.append((self.block, self.raw, self.body, self.parts, self.lines))
+                self.block = None
+            if self.block is None:
+                self.block, self.raw, self.body, self.parts = tag, [], [], []
+                self.lines = [] if tag == "pre" else None
+        if self.lines is not None and "am-ln" in classes:
+            if self.lines:
+                self.raw.append(" ")
+            self.lines.append([])
+            self.in_line = tag
+        if attrs.get("data-am-tex"):
+            self.handle_data(attrs["data-am-tex"])
+            self.math = tag
+            return
         if self.block is None:
             return
         if tag == "a":
@@ -151,6 +200,13 @@ class BoardParser(HTMLParser):
     def handle_data(self, data):
         if self.skip:
             return
+        if self.math:
+            return
+        if self.widget:
+            self.widget.data(data)
+            return
+        if self.in_line:
+            self.lines[-1].append(data)
         if self.credit:
             self.credit["label"] += data
         elif self.capture_source:
@@ -165,6 +221,28 @@ class BoardParser(HTMLParser):
             return
         if self.skip:
             return
+        if self.math:
+            if tag == self.math:
+                if self.depth:
+                    self.depth -= 1
+                else:
+                    self.math = None
+                    if self.block == tag:
+                        self._finish(tag)
+            return
+        if self.widget:
+            if self.widget.end(tag):
+                model = self.widget.model
+                if model:
+                    kind = "diagram" if isinstance(self.widget, Diagram) else "question"
+                    self.panel.setdefault("widgets", []).append(
+                        dict(kind=kind, before=len(self.panel["legacyBlocks"]), data=model))
+                self.widget = None
+            return
+        if tag == self.diagram:
+            self.diagram = None
+        if tag == self.in_line:
+            self.in_line = False
         if tag == "footer":
             self.footer = False
             self.credit = None
@@ -186,32 +264,62 @@ class BoardParser(HTMLParser):
             self.rows[-1].append(_clean("".join(self.body)))
         if tag != self.block:
             return
+        self._finish(tag)
+
+    def _finish(self, tag):
         raw = _clean("".join(self.raw))
         self.block = None
-        if tag == "h2":
+        if tag == "h2" and not self.panel["title"] and not self.parents:
             self.panel["title"] = raw
             return
-        if not raw:
-            return
         row = _clean("".join(self.body))
+        block = dict(tag=tag, text=row, raw=raw)
+        if self.parts:
+            block["parts"] = self.parts + [row]
+            row = " ".join(part if isinstance(part, str) else part["text"] for part in block["parts"])
         if tag == "li":
+            block["ordered"] = self.ordered
             row = ("1. " if self.ordered else "- ") + row
         if tag == "table" and self.rows:
             rows = ["| " + " | ".join(cells) + " |" for cells in self.rows]
             rows.insert(1, "|" + "---|" * len(self.rows[0]))
             row = "\n".join(rows)
-        self.panel["text"] += row + ("\n" if tag == "li" else "\n\n")
-        # The old browser built block IDs from the first 80 UTF-16 code units.
-        prefix = raw.encode("utf-16-le")[:160].decode("utf-16-le", errors="ignore")
-        base = f"{self.panel['id']}|{tag}|{prefix}"
+        block["text"] = row
+        if tag == "pre":
+            block["code"] = ("\n".join("".join(line) for line in self.lines)
+                             if self.lines else "".join(self.raw))
+            self.lines = None
+        if self.parents:
+            self.block, self.raw, self.body, self.parts, self.lines = self.parents.pop()
+            if raw:
+                self.raw.extend((" ", raw, " "))
+                self.parts.extend((_clean("".join(self.body)), block))
+                self.body = []
+            return
+        if raw:
+            self._register(block)
+            self.panel["text"] += row + ("\n" if tag == "li" else "\n\n")
+
+    def _register(self, block):
+        # Walk in document order so parent and child marks remain independent.
+        index = len(self.panel["legacyBlocks"])
+        self.panel["legacyBlocks"].append(block)
+        prefix = block["raw"].encode("utf-16-le")[:160].decode("utf-16-le", errors="ignore")
+        base = f"{self.panel['id']}|{block['tag']}|{prefix}"
         n = self.occurrences[base]
         self.occurrences[base] += 1
         self.panel["legacyKeys"].append(base + (f"\t{n}" if n else ""))
+        if "parts" in block:
+            for i, part in enumerate(block["parts"]):
+                if isinstance(part, dict):
+                    part["nested"] = True
+                    block["parts"][i] = self._register(part)
+        return index
 
     def board(self):
         if not self.panels:
             return None
-        board = dict(panels=self.panels, source="".join(self.source))
+        board = dict(panels=self.panels, source="".join(self.source), **self.settings)
         if self.credits:
             board["credits"] = self.credits
         return board

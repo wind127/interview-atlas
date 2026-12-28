@@ -13,13 +13,18 @@ const pageURL = name => pathToFileURL(path.join(root, name)).href;
 const archive = pageURL("out/index.html");
 const errors = [];
 
-async function download(page, selector) {
+async function download(page, selector, filename) {
   const [item] = await Promise.all([page.waitForEvent("download"), page.locator(selector).click()]);
+  if (filename) assert.equal(item.suggestedFilename(), filename);
   return fs.readFileSync(await item.path(), "utf8");
 }
 
 async function testLibrary(context) {
   const page = await context.newPage();
+  for (const [name, hash] of [["面试检索与回听", "bank"], ["面试复练概览", "overview"], ["我的面试档案", "home"]]) {
+    await page.goto(pageURL("out/" + name + ".html"));
+    await page.waitForURL(archive + "#" + hash);
+  }
   await page.goto(archive + "#home");
   assert.deepEqual((await page.locator("#rail .navIndex:visible").allTextContents()).sort(),
     ["01", "02", "03", "04", "05", "06"]);
@@ -95,7 +100,8 @@ async function testLibrary(context) {
     const anchors = await doc.locator("a").evaluateAll(nodes => nodes.map(n => n.href));
     assert.deepEqual(anchors.slice(0, 2), [archive + "#home", archive + "#bank"]);
     assert.match(anchors[2], /#id=[0-9a-f]{12}&t=2/);
-    const md = await download(page, "#reader .modalFoot button");
+    const file = key === "review42" ? "review-1.md" : "original-" + (Number(key.at(-1)) + 1) + ".md";
+    const md = await download(page, "#reader .modalFoot button", file);
     assert.equal((md.match(/\]\(\.\/index\.html#/g) || []).length, 3);
     await doc.getByRole("link", {name:"Home", exact:true}).click();
     await page.waitForSelector(".spotlight");
@@ -103,8 +109,17 @@ async function testLibrary(context) {
     assert.equal(await page.locator("#reader[open]").count(), 0);
   }
 
+  for (const [i, key] of ["frequency", "gaps", "expression", "timeline"].entries()) {
+    await page.goto(archive + "#analysis" + i);
+    const md = await download(page, "#reader[open] .modalFoot button", "analysis-" + key + ".md");
+    assert(!md.includes("Quoted &amp; safe"));
+    await page.keyboard.press("Escape");
+    await page.waitForURL(archive + "#report");
+  }
+
   await page.goto(archive + "#bankS");
   const bank = await download(page, ".bankDownloads button");
+  assert(bank.startsWith("# 情景设计\n\nExplain the plan"));
   assert.match(bank, /\*\*[^*\n]+\*\* · availability/);
   assert(bank.indexOf("## Planting") >= 0 && bank.indexOf("## Planting") < bank.indexOf("## Reservations"));
   assert(bank.indexOf("| Planting |") >= 0 && bank.indexOf("| Planting |") < bank.indexOf("| Reservations |"));
@@ -156,6 +171,97 @@ async function testEdits(context) {
     Math.max(...items.map(n => parseFloat(n.style.width)))), 100);
 }
 
+async function testFractional(context) {
+  const build = (...args) => execFileSync(python, ["-c",
+    'import sys; from pathlib import Path; sys.path.insert(0, "tests"); ' +
+    'from test_parity import make_fractional; make_fractional(Path(sys.argv[1]), *sys.argv[2:])', root, ...args]);
+  const page = await context.newPage(), player = await context.newPage();
+  const answer = "    First line\n\n- example\n    if ready:\n        run()\n\treturn";
+  const note = "One\n\n2. Two\n</pre><img src=x> [unsafe](file:secret)";
+  const doc = "#reader[open] .modalFoot button";
+  build("initial","out");
+  for (const folder of ["initial", "rebuilt", "reused"]) {
+    const index = pageURL(folder + "/index.html");
+    await page.goto(index + "#bankP");
+    const session = await page.locator("#atlas").evaluate(n => JSON.parse(n.textContent).sessions.find(s => !s.legacyId));
+    if(folder==="initial"){
+      const copy=await page.locator("#atlas").evaluate(n=>JSON.parse(n.textContent));
+      copy.legacy.featured.links=[{id:session.id,t:0.75,label:"Tools"}];
+      const filename=path.join(root,"pick.html");
+      const html=fs.readFileSync(fileURLToPath(index),"utf8");
+      fs.writeFileSync(filename,html.replace(/(<script type="application\/json" id="atlas">)(.*?)(<\/script>)/s,
+        (_,start,data,end)=>start+JSON.stringify(copy).replaceAll("<","\\u003c")+end));
+      await player.goto(pageURL("pick.html")+"#home");
+      await player.locator(".pickSwitch").click();
+      await player.locator(".spotlight button.action").click();
+      assert((await player.locator(".quiz h3").textContent()).includes("Tools"));
+    }
+    const expected = folder === "initial" ? [0.25,0.75] : [0.75,3.75];
+    assert.deepEqual(session.cards.map(c => c.t), expected);
+    const targets = new Set();
+    function check(md, source) {
+      const found = new Set();
+      for (const [, href] of md.matchAll(/\]\(([^()]+#id=[a-f0-9]+&t=[^)]*?&card=\d+)\)/g)) {
+        const url = new URL(href, source), params = new URLSearchParams(url.hash.slice(1));
+        if (params.get("id") !== session.id) continue;
+        const id = Number(params.get("card"));
+        assert.equal(Number(params.get("t")), expected[id], href);
+        assert.equal(url.href.split("#")[0], index);
+        found.add(id);
+        targets.add(url.href);
+      }
+      assert.deepEqual([...found].sort(), [0,1], source);
+    }
+    function checkText(md) {
+      assert(md.includes("<pre>" + answer + "</pre>"));
+      assert(md.includes("One\n\n2. Two\n&lt;/pre&gt;&lt;img src=x&gt;"));
+      assert(!md.includes("](file:secret)"));
+    }
+    const bank = await download(page, ".bankDownloads button", "projects.md");
+    check(bank, index);
+    if (folder !== "initial") checkText(bank);
+    for (const name of ["04-reviews/" + session.id + ".md", "06-analysis/frequency.md",
+                        "05-question-bank/projects.md", "分类题库.md", "自动复练清单.md"]) {
+      const source = pageURL(folder + "/" + name);
+      const md = fs.readFileSync(fileURLToPath(source), "utf8");
+      check(md, source);
+      if (folder !== "initial" && name.endsWith("projects.md")) checkText(md);
+    }
+    for (const [route, name] of [["analysis0", "analysis-frequency.md"], ["review" + session.id, "review-2.md"]]) {
+      await page.goto(index + "#" + route);
+      check(await download(page, doc, name), index);
+      await page.keyboard.press("Escape");
+      await page.waitForURL(u => /^#(?:report|review)(?:\?|$)/.test(u.hash));
+    }
+    assert.equal(targets.size, 2);
+    for (const url of targets) {
+      await player.goto(url);
+      const t = Number(new URLSearchParams(new URL(url).hash.slice(1)).get("t"));
+      await player.waitForFunction(t => {
+        const a = document.querySelector("#transport audio");
+        return a && a.paused && !a.seeking && a.readyState && Math.abs(a.currentTime - t) < 0.001;
+      }, t);
+    }
+    if (folder === "initial") {
+      await page.goto(index + "#bankP");
+      await page.getByRole("button", {name:"编辑卡片"}).first().click();
+      await page.fill("#field-t", "3.75");
+      await page.fill("#field-a", answer);
+      await page.fill("#field-note", note);
+      await page.getByRole("button", {name:"保存到当前页", exact:true}).click();
+      const changed = await download(page, ".bankDownloads button", "projects.md");
+      checkText(changed);
+      assert.match(changed, /&t=3\.75&card=1/);
+      await page.getByRole("button", {name:"导出", exact:true}).first().click();
+      const json = await download(page, "#export .downloadOption button.outline", "interview-atlas-edits.json");
+      assert.equal(JSON.parse(json).reviews[0].cards[1].a, answer);
+      fs.writeFileSync(path.join(root,"edits.json"), json);
+      build("rebuilt","initial","edits.json");
+      build("reused","rebuilt");
+    }
+  }
+}
+
 async function testStatic(context) {
   const page = await context.newPage();
   for (const name of ["out/index.html", "out/面试复练概览.html", "demo/index.html"]) {
@@ -184,7 +290,7 @@ async function run() {
   const browser = await chromium.launch({headless:true, executablePath:process.env.ATLAS_BROWSER || undefined,
     args:["--mute-audio", "--disable-sync", "--disable-background-networking"]});
   try {
-    for (const task of [testLibrary, testEdits, testStatic]) {
+    for (const task of [testLibrary, testEdits, testFractional, testStatic]) {
       const ctx = await browser.newContext({offline:true, javaScriptEnabled:task !== testStatic,
         viewport:{width:1440,height:900}, acceptDownloads:true});
       ctx.setDefaultTimeout(8000);

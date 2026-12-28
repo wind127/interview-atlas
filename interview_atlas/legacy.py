@@ -11,7 +11,7 @@ import shutil
 import stat
 from datetime import date
 from pathlib import Path
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, unquote
 
 from .incremental import Store, _distinct, apply_edit, digest, file_hash
 from .sources import resolve_video
@@ -22,7 +22,7 @@ SNAPSHOT = "legacy-original"
 INDEX = "01-sources/legacy-files.json"
 BLOCK = re.compile(
     r"""<script\b[^>]*\bid=["']knowledge["'][^>]*>(.*?)</script\s*>""", re.I | re.S)
-LINK = re.compile(r"\[([^\]\n]+)\]\(([^()\n]+)\)")
+LINK = re.compile(r"\[([^\[\]\n]+)\]\(")
 
 
 def _fail(text):
@@ -130,20 +130,73 @@ def _load(root: Path, entry: str):
     return data, library["items"], page
 
 
+def session_ids(source, entry):
+    """Read the planned legacy IDs without doing any media work."""
+    try:
+        _, items, _ = _load(source, entry)
+        return {digest(["legacy", item["id"]])[:12] for item in items}
+    except (KeyError, TypeError, IndexError) as error:
+        raise ValueError("Invalid legacy session list.") from error
+
+
+_LINK_TITLE = re.compile(
+    r"""[ \t]*(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|\([^()\r\n]*\))?[ \t]*\)""")
+
+
+def _destinations(text):
+    """Read inline Markdown links with balanced parentheses and punctuation escapes."""
+    pos = 0
+    while match := LINK.search(text, pos):
+        pos = match.end()
+        depth, target = 1, []
+        # An angle-delimited path may contain unmatched parentheses. A
+        # Markdown link title is metadata and is never part of its path.
+        angle = text[pos:pos+1] == "<"
+        while pos < len(text) and text[pos] not in "\r\n":
+            char = text[pos]
+            pos += 1
+            if char == "\\" and pos < len(text) and text[pos] in r"\()":
+                char = text[pos]
+                pos += 1
+            elif angle:
+                if char == ">":
+                    angle = False
+            elif depth == 1 and char in " \t" and target:
+                title = _LINK_TITLE.match(text, pos - 1)
+                if title:
+                    depth = 0
+                    pos = title.end()
+                    break
+                while pos < len(text) and text[pos] in " \t":
+                    target.append(char)
+                    char = text[pos]
+                    pos += 1
+            elif char == "(":
+                depth += 1
+            elif char == ")":
+                depth -= 1
+                if not depth:
+                    break
+            target.append(char)
+        value = "".join(target)
+        if value.startswith("<") and value.endswith(">"):
+            value = value[1:-1]
+        yield match.start(), pos, match[1], None if depth else html.unescape(value)
+
+
 def _links(text, ids, stats, relative=''):
     def inert(raw):
         # Preserve readable Markdown while neutralizing HTML, image and reference links.
         return (html.escape(raw, quote=False).replace("[", "&#91;")
                 .replace("]", "&#93;").replace("!", "&#33;"))
 
-    def replace(match):
-        label, target = match.groups()
+    def replace(label, target):
         label = inert(label)
-        fragment = html.unescape(target).partition("#")[2]
+        fragment = target.partition("#")[2]
         values = parse_qs(fragment)
         if "id" not in values:
             refs = stats.get("_refs")
-            url = refs.add(html.unescape(target), relative) if refs else None
+            url = refs.add(target, relative) if refs else None
             if url:
                 stats["resources"] = stats.get("resources", 0) + 1
                 return f"[{label}]({url})"
@@ -164,9 +217,14 @@ def _links(text, ids, stats, relative=''):
             _fail("invalid replay time.")
         return f"[{label}](../index.html#id={ids[old]}&t={second})"
     parts, start = [], 0
-    for match in LINK.finditer(text):
-        parts.extend((inert(text[start:match.start()]), replace(match)))
-        start = match.end()
+    for begin, end, label, target in _destinations(text):
+        parts.append(inert(text[start:begin]))
+        if target is None:
+            stats["inert"] = stats.get("inert", 0) + 1
+            parts.append(inert(text[begin:end]))
+        else:
+            parts.append(replace(label, target))
+        start = end
     content = "".join(parts) + inert(text[start:])
     # Restore Markdown block quotes only at a line boundary. HTML stays escaped.
     return re.sub(r"(?m)^&gt;(?=\s|$)", ">", content)
@@ -200,31 +258,72 @@ def _shortcut_folders(snapshot):
                    if item.suffix.lower() == ".lnk" and item.is_file()})
 
 
-def _worksheet(root, ids, refs):
+def _worksheet(root, ids, refs, counters=None):
     filename = "复练清单.md"
     if not (root / filename).is_file():
         return None
     raw = _file(root, filename, ".md").read_text(encoding="utf-8-sig")
     # This document lives at the archive root, one level above the reports.
-    mapped = _links(raw, ids, {"timestamps": 0, "_refs": refs}, filename)
+    stats = {"timestamps": 0, "_refs": refs}
+    mapped = _links(raw, ids, stats, filename)
+    if counters is not None:
+        counters["inert"] += stats.get("inert", 0)
     return mapped.replace("](../index.html#", "](index.html#")
 
 
-def _board(root, ids, refs):
+def _board(root, ids, refs, counters=None):
     filename = "面试复练概览.html"
     if not (root / filename).is_file():
         return None
     stats = {"timestamps": 0, "_refs": refs}
 
     def link(label, target):
-        if not label or any(x in target for x in "()\n"):
+        if not label or not target or any(x in target for x in "\r\n"):
             return label
-        return _links(f"[{html.unescape(label)}]({target})", ids, stats, filename)
+        target = target.replace("(", "%28").replace(")", "%29")
+        return _links(f"[{label}]({target})", ids, stats, filename)
 
     parser = BoardParser(link)
     parser.feed(_file(root, filename, ".html").read_text(encoding="utf-8-sig"))
     parser.close()
+    if counters is not None:
+        counters["inert"] += stats.get("inert", 0)
     return parser.board()
+
+
+def _directory_metadata(source, data):
+    """Keep the original editorial order, independent of interview dates."""
+    items = {CATEGORIES[code]: row for code, row in data.get("cats", {}).items()
+             if code in CATEGORIES and isinstance(row, list)}
+
+    def field(index):
+        return {key: row[index] for key, row in items.items()
+                if len(row) > index and isinstance(row[index], str)}
+
+    def read(name):
+        if not (source / name).is_file():
+            return ""
+        return _file(source, name, ".md").read_text(encoding="utf-8-sig")
+
+    tags = {row.get("tag") for row in data["rows"] if row.get("tag")}
+    labels = re.findall(r"^##[ \t]+(.+)$", read("分类题库.md"), re.M)
+    labels += re.findall(r"^\|([^|]+)\|[ \t]*\d+[ \t]*\|[ \t]*\d+[ \t]*\|[ \t]*$",
+                         read("面试知识库.md"), re.M)
+    order = list(dict.fromkeys(label.strip() for label in labels if label.strip() in tags))
+    guide = None
+    for _, _, _, target in _destinations(read("我的面试档案.md")):
+        if not target:
+            continue
+        rel = unquote(target).removeprefix("./").replace("\\", "/")
+        if rel.startswith("01-") and Path(rel).suffix.lower() in (".md", ".txt"):
+            try:
+                _file(source, rel, Path(rel).suffix.lower())
+            except (ValueError, OSError):
+                continue
+            guide = rel
+            break
+    return dict(categoryTitles=field(0), categoryFocus=field(1), categoryDescriptions=field(2),
+                tagOrder=order, sourceGuide=guide)
 
 
 def _cards(data, item, review):
@@ -352,8 +451,8 @@ def migrate(source, entry, out, edits, previous, counts):
             store.save(dict(id=uid, revision=s["revision"], method=s["method"], review_key="legacy",
                             segments=s["segments"], review=review))
         stats.pop("_refs")
-        board = _board(source, ids, refs)
-        checklist = _worksheet(source, ids, refs)
+        board = _board(source, ids, refs, stats)
+        checklist = _worksheet(source, ids, refs, stats)
         if board:
             stats["panels"] = len(board["panels"])
         catalog = []
@@ -372,12 +471,8 @@ def migrate(source, entry, out, edits, previous, counts):
             json.dumps(stats, indent=2), encoding="utf-8")
         print(f"Verified {stats['files']} original files, {stats['segments']} transcript cues, "
               f"{stats['timestamps']} replay links. Unavailable videos: {stats['unavailableVideos']}.")
-        descriptions = {
-            CATEGORIES[code]: row[2] for code, row in data.get("cats", {}).items()
-            if code in CATEGORIES and isinstance(row, list) and len(row) >= 3 and isinstance(row[2], str)
-        }
         return sessions, {**stats, "reports": reports, "featured": _feature(page, ids),
-                          "categoryDescriptions": descriptions, "checklist": checklist,
+                          **_directory_metadata(source, data), "checklist": checklist,
                           "groupsByCode": data["groups"], "overview": board,
                           "refs": refs.targets, "catalog": catalog,
                           "shortcutFolders": _shortcut_folders(out / SNAPSHOT)}

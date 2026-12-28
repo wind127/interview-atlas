@@ -112,8 +112,17 @@ async function check() {
     ]);
     await button("逐条转写 · 235").click();
     assert.match(await page.innerText(".transcriptNote"), /自动识别.*未区分说话人.*人名、术语和数字.*回听/);
+    assert.equal(await input("转写浏览方式").inputValue(), "continuous");
+    assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 100));
     await scope.selectOption(elm.id);
     assert.equal(await input("转写浏览方式").inputValue(), "all");
+    assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 128));
+    await query("needle");
+    assert.equal(await input("转写浏览方式").inputValue(), "continuous");
+    assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 100));
+    await button("再加载 28 条").click();
+    assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 128));
+    await page.click("#clear");
     assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 128));
     await input("转写浏览方式").selectOption("pages");
     assert.equal(await lines.count(), 40);
@@ -128,11 +137,14 @@ async function check() {
     await page.click("#reset");
     await query("needle");
     await pressed("逐条转写 · 235");
-    assert.equal(await lines.count(), 40);
+    assert.equal(await lines.count(), 100);
     const group = page.locator(".hitGroup a").first();
-    assert.equal(await group.innerText(), "Elm");
     assert.equal(new URL(await group.getAttribute("href")).hash, "#bank?scope=" + elm.id + "&view=lines");
+    await input("转写浏览方式").selectOption("pages");
+    assert.equal(await lines.count(), 40);
+    assert.equal(await group.innerText(), "Elm");
     await group.click();
+    assert.equal(await lines.count(), 40);
     await pressed("逐条转写 · 128");
     assert.equal(await scope.inputValue(), elm.id);
     assert.equal(await page.inputValue("#search"), "needle");
@@ -182,8 +194,80 @@ async function check() {
     assert.equal(await page.inputValue("#search"), "needle");
     await input("转写浏览方式").selectOption("pages");
     assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 40));
+    await scope.selectOption(fir.id);
+    assert.equal(await lines.count(), 40);
+    await page.click("#clear");
+    assert.equal(await lines.count(), 40);
+    await scope.selectOption("");
+    assert.deepEqual(await lines.allInnerTexts(), expected.slice(0, 40));
+
+    const forward = page.locator(".hitPager button:last-child").first();
+    const backward = page.locator(".hitPager button:first-child").first();
+    await forward.focus();
+    for (const n of [1, 2, 3, 4, 5]) {
+      await page.keyboard.press("Enter");
+      assert.deepEqual(await lines.allInnerTexts(), expected.slice(40*n, 40*n+40));
+      if (n < 5) assert(await forward.evaluate(b => b === document.activeElement));
+    }
+    assert(await page.locator("#hit-200").evaluate(b => b === document.activeElement));
+    await backward.focus();
+    for (const n of [4, 3, 2, 1, 0]) {
+      await page.keyboard.press("Space");
+      assert.deepEqual(await lines.allInnerTexts(), expected.slice(40*n, 40*n+40));
+    }
+    assert(await page.locator("#hit-0").evaluate(b => b === document.activeElement));
+
+    // Old directions are ordered by the category index, not the first
+    // interview in which they occur. Appended topics come afterwards.
+    const ordered = structuredClone(data), [a, b] = ordered.sessions;
+    ordered.legacy.groupsByCode = {P1:"Shared", K2:"Retries", K1:"Shared", K3:"Missing"};
+    a.cards.unshift(card("fundamentals", "Appended", "B"));
+    const empty = {...b, id:"abababababab", name:"Transcript only", cards:[], segments:b.segments.slice(0, 9)};
+    ordered.sessions.push(empty);
+    const cases = path.join(output, "directions.html");
+    fs.writeFileSync(cases, html.replace(original, () => JSON.stringify(ordered)));
+    await page.goto(pathToFileURL(cases).href + "#bankK");
+    assert.deepEqual(await topics(), ["全部主题", "Retries", "Shared", "Appended", "Trees"]);
+    await topic.selectOption("Shared");
+    assert.equal(new URL(page.url()).hash, "#bankK/K1");
+    await topic.selectOption("");
+    await cat.selectOption("projects");
+    await scope.focus();
+    for (const id of [a.id, b.id, empty.id]) {
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await scope.inputValue(), id);
+      assert(await scope.evaluate(s => document.activeElement === s));
+      if (id === a.id) await pressed("题卡 · 0"); // Has cards, but in other categories.
+    }
+    await pressed("逐条转写 · 9");
+    assert.equal(await lines.count(), 9);
+    assert.equal(await page.innerText(".matchCount"), "匹配场次 · 1");
+    assert.equal(await cat.inputValue(), "projects");
+    await page.keyboard.press("ArrowUp");
+    await pressed("题卡 · 1");
+    await button("多题阅读").click();
+    await scope.selectOption(empty.id);
+    await pressed("逐条转写 · 9");
+    await scope.selectOption(b.id);
+    await pressed("多题阅读");
+    await page.goBack();
+    await pressed("逐条转写 · 9");
+    await page.goForward();
+    await pressed("多题阅读");
+    await scope.selectOption("");
+    await input("标签").selectOption("A");
+    await query("Trees");
+    await pressed("当前筛选");
+    await pressed("多题阅读");
+    assert.equal(await page.innerText("#directoryTitle .quantity"), "0");
     await page.goto(url + "#bank");
     assert.deepEqual(await links(".bankResources"), ["#home", "#overview", "复练清单.md", "分类题库.md", "面试知识库.md"]);
+    await page.getByRole("combobox", {name:"Category", exact:true}).selectOption("projects");
+    await query("Fir");
+    await pressed("Keep filters");
+    assert(await button("Cards · 0").isVisible());
+    await button("Search all").click();
+    await pressed("Cards · 1");
     assert.deepEqual(errors, []);
     console.log("Session intersections, aliases, resource links and continuous transcript reading passed.");
   } finally { await browser.close(); }

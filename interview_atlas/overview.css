@@ -19,6 +19,9 @@
 .ov .prose {margin:0;padding:0;max-width:none}
 .ov .prose h3 {color:var(--accent);line-height:1.5}
 .ov .prose h3:first-child {margin-top:0}
+.ov .prose pre,.ovPrint .prose pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.ov .prose pre code,.ovPrint .prose pre code {white-space:inherit}
+.ovUnmatched .ovNote {overflow-wrap:anywhere}
 .ov .prose th,.ov .prose code,.ov .prose blockquote,.ov .citation:hover,.ov button.ovQuote:hover {background:var(--wash)}
 .ov .prose :is(th,td,blockquote,hr),.ov select {border-color:var(--rule)}
 .ov :is(.citation,.readLink),.ov .readLink:hover {color:var(--accent);background:transparent}

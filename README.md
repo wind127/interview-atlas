@@ -24,13 +24,13 @@ Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html`. The overview hig
 
 The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Switch the interface between English and 简体中文. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
 
-## Review a round in 0.4.3
+## Review a round in 0.4.4
 
 - **Find the exact moment.** Filter the question bank by session or original tag. Switch between matching cards and transcript lines, then jump to the audio. The density strip shows where speech was transcribed and marks each question. Minimize playback to keep listening while you browse.
 - **Rehearse each answer.** Open a session review for the original exchange, an outline, a suggested rewrite and a follow-up for every extracted card. Brackets mark details to supply or verify. Return from practice to your filtered list.
 - **Keep a review journal.** Open the five-panel **Review board** to annotate passages, leave comments and copy a summary. Export private notes JSON separately from card edits before changing browsers or rebuilding.
 
-Search from the home page or open search and playback in a new tab. Choose **Read multiple** to scan answers side by side with their sources. Use **Current clip** to bookmark a timestamp. Keep downloaded Markdown beside the reader for working links. The five panels are readable with JavaScript off. Normal printing hides private notes. **Print with annotations** includes only attached marks for that print job.
+Search from the home page or open search and playback in a new tab. Choose **Read multiple** to scan answers side by side with their sources. Use **Current clip** to bookmark a timestamp. Keep downloaded Markdown beside the reader for working links. The five panels are readable with JavaScript off. New boards print a clean copy by default. Imported boards include attached marks by default. Choose a clean copy before sharing. Panel comments stay off the printout.
 
 When a timestamp falls between two lines, the reader shows the next line without highlighting it early. Read a different passage in the same interview while audio continues, then turn following back on. The transcript view offers 40-line pages, batches of 100 or an entire selected session.
 
@@ -48,6 +48,8 @@ When a curated checklist exists, its chapters and replay points stay in `复练�
 Open `../migrated/index.html`. The manual reports and session notes remain separate from the new analysis. The importer verifies a full copy of the old directory, including extra files, and copies its audio into the new reader. Original videos outside that directory remain at their existing paths. Keep them for playback. [Supported format, storage, additional sessions and verification](docs/guide.md#migration).
 
 Old report, review, category and timestamp bookmarks work with the generated entry pages. For notes saved by the original browser, use **Manage data → Local transfer guide**. See [playback, annotation transfer and limits](docs/guide.md#reader).
+
+The migrated directory shows both original tag coverage and topic counts. Opening a different session pauses the previous recording unless you enable continuous playback. On every subsequent migration, pass the entire collection of additions to `--add`, even if nothing is new. A migration that would drop sessions from `--reuse` stops before copying media.
 
 ## Use your own material
 

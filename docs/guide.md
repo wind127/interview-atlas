@@ -133,9 +133,9 @@ python -m interview_atlas verify ../migrated --source ../old-archive
 python -m interview_atlas migrate ../old-archive -o ../combined --add ../my-interviews --reuse ../migrated --edits ../interview-atlas-edits.json
 ```
 
-In the third command, supply the full separate input collection to `--add`. Omit it if you have no new material. Omit `--edits` when there is no exported JSON. Keep using `migrate` with the same legacy input and `--reuse` the last archive to carry forward compatible edits. The original snapshot is copied and checked on each run. Additional recordings support the usual speech and extraction settings. For earlier Interview Atlas outputs without the six-folder source format, use `build` with the original inputs instead.
+In the third command, supply the full separate input collection to `--add`. Include all previous additions even on a run without new interviews. Omit this option only when there are no additions to retain. A migration with `--reuse` checks previous session IDs before copying media. If any are missing, check filenames and both input directories. Use `--allow-omissions` only if the smaller output is deliberate. Omit `--edits` when there is no exported JSON. Keep using `migrate` with the same legacy input and `--reuse` the last archive to carry forward compatible edits. The original snapshot is copied and checked on each run. Additional recordings support the usual speech and extraction settings. For earlier Interview Atlas outputs without the six-folder source format, use `build` with the original inputs instead.
 
-第三条命令中，`--add` 指向独立的新面试输入目录，包含希望继续保留的全部新增场次。无新增时可省略，未导出修改时也可省略 `--edits`。后续继续使用同一旧档案执行 `migrate`，并用 `--reuse` 指向上一版以继承来源匹配的人工校订。每次都重新复制并校验原件副本。新增录屏沿用常规语音和提取选项。若是早期 Interview Atlas 输出且没有上述六目录旧格式，请对原始输入使用 `build`。
+第三条命令中，`--add` 指向独立的新面试输入目录，包含希望继续保留的全部新增场次。即使本次没有新增也要包含此前追加的场次。只有不需要保留任何追加场次时才可省略。迁移复用上次档案时会在复制媒体前核对场次标识。若缺少场次，请检查文件名和两个输入目录。仅在有意生成精简档案时使用 `--allow-omissions`。未导出修改时可省略 `--edits`。后续继续使用同一旧档案执行 `migrate`，并用 `--reuse` 指向上一版以继承来源匹配的人工校订。每次都重新复制并校验原件副本。新增录屏沿用常规语音和提取选项。若是早期 Interview Atlas 输出且没有上述六目录旧格式，请对原始输入使用 `build`。
 
 ## Reader
 
@@ -157,11 +157,15 @@ Every newly generated session review covers all extracted cards. Local rules ide
 
 新建单场复盘覆盖已提取的所有题卡。本地规则从回答中选取原句，保留先后顺序，给出核实方向和练习。它仍可能漏判否定或说话人切换，精编需要本人复核。使用前请核对日期、数字、表述和说话人。改动问题、回答或分类时，未改过的自动建议会标为待更新。导出题卡修改 JSON 后重建即可刷新，人工改过的备注优先保留。
 
+In a migrated reader, a keyword search from a category or topic starts across all sessions. Select **Keep filters** to narrow it. Explicit session, tag and rating choices take priority. The default transcript view shows the whole selected interview without a query, otherwise batches of 100. You can switch to 40-line pages. The directory counts distinct sessions per original tag separately from topic counts. Downloaded analysis and review links retain fractional seconds.
+
+迁移后，分类或知识点页面输入关键词默认查全库，选择「当前筛选」可缩小范围。明确指定的场次、标签和自评优先。无搜索词时单场默认展示全文，其他情况默认每批 100 条，可切换到每页 40 条。目录按原始标签去重统计覆盖场次，另列知识点统计。分析和复盘导出的回听链接保留小数秒。
+
 ### Local files and navigation · 本地文件与导航
 
-Search while typing on a wide page. Clear the search to return. Switch between **Search all** and **Keep filters** in the bank. The first 40 answers open in multi-card mode. Use the session table to compare rounds. Each audio row has a player. If a local download opens a new tab, use the browser’s **Save link as** command. **Current clip** links contain the session ID and second. They open silently. Viewing context while listening to the same session keeps playback going. Switching sessions pauses by default. Enable **Keep playing across sessions** for continuous playback.
+Search while typing on a wide page. Clear the search to return. Switch between **Search all** and **Keep filters** in the bank. The first 40 answers open in multi-card mode. Use the session table to compare rounds. Each audio row has a player. If a local download opens a new tab, use the browser’s **Save link as** command. **Current clip** links retain the session ID, playback time and a line reference when available. This distinguishes overlapping lines with the same start time. They open silently. Viewing context while listening to the same session keeps playback going. Switching sessions pauses by default. Enable **Keep playing across sessions** for continuous playback.
 
-在首页等宽页输入即可检索，清空后返回。题库可切换全库与原筛选范围，多题阅读默认展开前 40 题。单场复盘内可展开场次总览表。音频表每行都能播放，本地下载若打开新标签页，可右键选择「链接另存为」。「当前片段」链接只记录场次标识和秒数，打开时静默定位。同场边听边看原文会继续播放，切场默认暂停，可开启「切场续播」。
+在首页等宽页输入即可检索，清空后返回。题库可切换全库与原筛选范围，多题阅读默认展开前 40 题。单场复盘内可展开场次总览表。音频表每行都能播放，本地下载若打开新标签页，可右键选择「链接另存为」。「当前片段」保留场次、时间和可用的转写行标识，便于区分起点相同的多行。打开时静默定位。同场边听边看原文会继续播放，切场默认暂停，可开启「切场续播」。
 
 Rebuilds write four root Markdown files and a session CSV. With an imported `复练清单.md`, the root copy keeps its order and points to the new reader. A fifth file, `自动复练清单.md`, contains automatic suggestions. Otherwise the default checklist holds the suggestions. Category exports include original tags when available, chapter counts and a link to the original practice checklist if present. The separate practice queue and current worksheet remain available. Local recordings get Windows URL shortcuts and a directory in `01-sources/recordings`. Moving the media can break these links. Treat the entire archive as private. Browser edits require export and rebuild to update files on disk.
 
@@ -181,9 +185,13 @@ For older notes at the same path, choose **Review saved notes** and check the so
 
 同一路径升级后，可点「核对旧版批注」预览并确认来源。新版备份按场次校验来源，追加面试后仍可恢复。版本冲突时可选择保留本地、采用导入或两版都保留。已失配的引文可以重新关联。多标签写入使用浏览器的 Web Locks。若浏览器不支持或限制本地存储，请避免并行编辑并及时导出备份。
 
-Panel comments save as you type if browser storage is available. Cancel restores the previous text. Printing hides private notes by default. **Print with annotations** includes attached highlights for a single print job, never panel comments. Disable annotation mode to read without editing. Reply summaries support grouping by panel or by comments and annotations. A legacy transfer without an archive ID cannot prove its origin. Check the destination and preview before accepting. The static five-panel fallback works without JavaScript. Use the path-adjusted source download beside the reader to follow links. Check **Unmatched legacy notes** for entries you can reattach manually. They remain in the notes export.
+Panel comments save as you type if browser storage is available. Cancel restores the previous text. New boards default to clean printing. On migrated boards, check the print option before sharing. Attached marks print by default, while panel comments stay private. The original theme resets on reload unless you choose to remember it. Clearing an imported panel comment removes it. Cancel restores it. Disable annotation mode to read without editing. Reply summaries support grouping by panel or by comments and annotations. A legacy transfer without an archive ID cannot prove its origin. Check the destination and preview before accepting. The static five-panel fallback works without JavaScript. Use the path-adjusted source download beside the reader to follow links. Check **Unmatched legacy notes** for entries you can reattach manually. They remain in the notes export.
 
-浏览器允许本地存储时，面板评论随输入保存，取消可恢复原文。打印默认隐藏私人批注。「带标注打印」仅在本次打印中显示已关联的标注，面板评论始终不打印。可关闭标注模式专心阅读。回复可按面板或按评论与标注分组。旧包缺少档案标识时无法自动判断归属，请核对目标和预览再确认。未匹配的条目可手动关联，导出时也会保留。禁用 JavaScript 仍能阅读静态五面板。要在根目录使用源稿中的链接，请选补全路径版并与网页同级保存。
+浏览器允许本地存储时，面板评论随输入保存，取消可恢复原文。新建概览默认打印净稿。迁移的旧概览默认打印已关联的标注，面板评论始终不打印。对外提供前请选择净稿。旧概览默认使用原主题，可选择记住设置。清空旧面板评论即移除，取消可恢复。可关闭标注模式专心阅读。回复可按面板或按评论与标注分组。旧包缺少档案标识时无法自动判断归属，请核对目标和预览再确认。未匹配的条目可手动关联，导出时也会保留。禁用 JavaScript 仍能阅读静态五面板。要在根目录使用源稿中的链接，请选补全路径版并与网页同级保存。
+
+New backups identify imported panels by their original IDs. Check uncertain older positions before using them. Unmatched passages are kept for reattachment and excluded from the classic reply. Some legacy templates also contain selectable answers, TeX source, code lines and diagrams. The importer retains answer choices and can transfer saved selections. Only basic SVG shapes and labels are rendered. Scripts, external images and custom styling are not imported. Use the original files for the exact appearance. Check the preview before replacing answers.
+
+新版备份按旧面板的稳定 ID 关联批注。仅有旧序号时，请核对归属。失配标注保留待重挂，旧版格式回复会排除失配项。部分旧模板还有选择题、公式原文、代码块与图表。可随批注迁移答题记录，导入前请核对预览。图表只读取基本 SVG 图形和文字，不引入脚本、外部图片和自定义样式。精确排版以保留的原件为准。
 
 1. If you saved notes on the earlier six-folder review board, open **Manage data → Local transfer guide**. Drag the green link to your bookmarks bar. Open the original board at its original location in the same browser profile. Activate that bookmark on the local page and save the notes file privately.
 2. Open **Review board** in the new archive and import the JSON. Confirm the import after reviewing the prompt. Verify your comments and marks. Remove the temporary bookmark. The exporter reads only the current board’s two note entries. It leaves the originals untouched and cannot recover cleared storage.

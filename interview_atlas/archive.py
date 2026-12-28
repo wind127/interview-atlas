@@ -14,7 +14,12 @@ from urllib.parse import quote
 
 from .review import CATEGORIES
 from .static_board import static_board
-from .analysis import analyze, enrich, session_review
+from .analysis import analyze, enrich, replay_seconds, session_review
+
+
+_CATEGORIES_ZH = dict(fundamentals="基础知识", projects="项目经历", coding="算法与编码",
+                      scenarios="场景设计", behavioral="行为面试")
+_REPORT_KEYS = ("frequency", "gaps", "expression", "timeline")
 
 
 def _write(path: Path, content: str):
@@ -31,6 +36,14 @@ def _md(value: str) -> str:
     return re.sub(r"([\\\x60*_\[\]{}()#+.!|~$-])", r"\\\1", clean)
 
 
+def _card_text(value, prefix, heading=None):
+    if "\n" not in value and "\r" not in value:
+        return prefix + _md(value)
+    # A preformatted block keeps indentation, lists and empty lines literal.
+    body = html.escape(value.replace("\r\n", "\n").replace("\r", "\n"), quote=False)
+    return (heading or prefix.rstrip()) + "\n\n<pre>" + body.replace("](", "&#93;(") + "</pre>"
+
+
 def _time(t: float, ms=False):
     seconds, frac = divmod(round(t * 1000) if ms else int(t) * 1000, 1000)
     minutes, sec = divmod(seconds, 60)
@@ -44,8 +57,8 @@ def _link(s, t, card=None):
     if card is not None:
         index = next(i for i, row in enumerate(s["cards"]) if row is card)
         suffix = f"&card={index}"
-    label = _time(t) if t or s["segments"][0]["end"] else "Transcript"
-    seconds = format(t, ".9f").rstrip("0").rstrip(".")
+    seconds = replay_seconds(t)
+    label = _time(t) + seconds.lstrip("0123456789") if t or s["segments"][0]["end"] else "Transcript"
     return f"[{label}](../index.html#id={s['id']}&t={seconds}{suffix})"
 
 
@@ -54,13 +67,14 @@ def _source(s, c):
 
 
 def _card(s, c):
-    lines = [f"### {_md(c['q'])}", _source(s, c), f"**Answer**  \n{_md(c['a'])}"]
+    lines = [_card_text(c["q"], "### ", "### Question · 问题"), _source(s, c),
+             _card_text(c["a"], "**Answer · 当时回答**  \n")]
     if c.get("tag"):
         lines.insert(2, "**Tag · 原始标签**  " + _md(c["tag"]))
     if c.get("mastery") and c["mastery"] != "unknown":
-        lines.append("**Self-assessment** · " + c["mastery"])
+        lines.append("**Self-assessment · 掌握情况** · " + c["mastery"])
     if c["note"]:
-        lines.append(f"**Practice**  \n{_md(c['note'])}")
+        lines.append(_card_text(c["note"], "**Practice · 复练建议**  \n"))
     return "\n\n".join(lines)
 
 
@@ -141,55 +155,106 @@ def _reports(out: Path, sessions: list, groups: dict):
     _write(out / "timeline.md", "\n\n".join(timeline))
 
 
+def _category_title(key, history):
+    return _md(history.get("categoryTitles", {}).get(key) or f"{key.title()} · {_CATEGORIES_ZH[key]}")
+
+
+def _ordered(groups, order):
+    """Keep indexed chapters first, then any new ones in first-seen order."""
+    return {**{name: groups[name] for name in order if name in groups}, **groups}
+
+
 def _question_bank(key, pairs, history=None):
     """Keep one chapter shortcut per topic and both source links per card."""
-    content = [f"# {key.title()}"]
-    description = (history or {}).get("categoryDescriptions", {}).get(key)
+    history = history or {}
+    content = ["# " + _category_title(key, history)]
+    description = history.get("categoryDescriptions", {}).get(key)
     if description:
         content.append(_md(description))
-    checklist = any(entry["name"] == "复练清单.md" for entry in (history or {}).get("catalog", []))
+    checklist = any(entry["name"] == "复练清单.md" for entry in history.get("catalog", []))
     practice = ("[Curated checklist · 人工复练清单](../legacy-original/复练清单.md)" if checklist
-                else "[Practice](../index.html#practice)")
-    content.append("[Home](../index.html#home) · [Topic frequency](../index.html#report0) · " + practice)
+                else "[Practice · 开始复练](../index.html#practice)")
+    content.append("[Home · 首页](../index.html#home) · [Topic frequency · 高频问题](../index.html#report0) · "
+                   + practice)
     chapters = defaultdict(list)
     for s, card in pairs:
         chapters[card["topic"]].append((s, card))
-    order = (history or {}).get("groupsByCode", {}).values()
-    # Preserve curated chapter order. New topics follow in first-seen order.
-    chapters = {**{topic: chapters[topic] for topic in order if topic in chapters}, **chapters}
+    chapters = _ordered(chapters, history.get("groupsByCode", {}).values())
     if not chapters:
-        content.append("No cards in this category yet.")
+        content.append("No cards in this category yet. · 本分类暂无题卡。")
     else:
         links = ["| Topic · 方向 | Cards · 问答 | First example · 首条回听 |", "|---|---:|---|"]
         for topic, rows in chapters.items():
             s, card = rows[0]
             links.append(f"| {_md(topic)} | {len(rows)} | {_link(s, card['t'], card)} |")
-        content.append("## Topics\n\n" + "\n".join(links))
+        content.append("## Topics · 方向\n\n" + "\n".join(links))
         for topic, rows in chapters.items():
             content.append("## " + _md(topic))
             content.extend(_card(s, card) for s, card in rows)
     return "\n\n".join(content)
 
 
+def _coverage(title, groups):
+    rows = [f"| {title} | Sessions · 覆盖场次 | Q&A · 问答 |", "|---|---:|---:|"]
+    for name, pairs in groups.items():
+        count = len({s["id"] for s, _ in pairs})
+        rows.append(f"| {_md(name)} | {count} | {len(pairs)} |")
+    return "\n".join(rows)
+
+
+def _reports_index(history):
+    sections = []
+    if history.get("reports"):
+        original = []
+        for i, (key, report) in enumerate(zip(_REPORT_KEYS, history["reports"])):
+            link = (f"- [{_md(report['title'])}](06-analysis/original/{key}.md) · "
+                    f"[Reader · 网页阅读](index.html#report{i})")
+            if report.get("description"):
+                link += " · " + _md(report["description"])
+            original.append(link)
+        sections.extend(["## Original reports · 历史报告", "\n".join(original)])
+    titles = ("Recurring questions · 高频问题", "Practice priorities · 优先复练",
+              "Answer rehearsal · 表达与改写", "Topic timeline · 同题成长轨迹")
+    sections.extend(["## Current analysis · 当前分析", " · ".join(
+        f"[{title}](06-analysis/{key}.md)" for key, title in zip(_REPORT_KEYS, titles))])
+    return sections
+
+
 def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
     """Regenerate offline indexes from the current sessions, including additions."""
-    overview = ["# Interview Atlas · 我的面试档案", "[Reader · 打开网页](index.html#home)"]
-    manual = (history or {}).get("checklist")
+    history = history or {}
+    pages = history.get("pages", [])
+    search = "面试检索与回听.html" if "面试检索与回听.html" in pages else "index.html#bank"
+    board = "面试复练概览.html" if "面试复练概览.html" in pages else "index.html#overview"
+    home = "我的面试档案.html" if "我的面试档案.html" in pages else "index.html#home"
+    reader = (f"[Reader · 网页档案]({home}) · [Search · 检索与回听]({search}) · "
+              f"[Review board · 复练概览]({board})")
+    index = "[Index · 面试知识库](面试知识库.md)"
+    if home != "index.html#home":
+        reader = "[Home · 新版首页](index.html#home) · " + reader
+    seconds = sum(s.get("duration") or 0 for s in sessions)
+    totals = (f"Sessions · {len(sessions)} 场面试 · Known duration · 已知时长 {_time(seconds) if seconds else '—'}"
+              f" · Q&A · {sum(len(s['cards']) for s in sessions)} 组问答")
+    overview = ["# Interview Atlas · 我的面试档案", reader + " · " + index, totals]
+    manual = history.get("checklist")
     auto = "自动复练清单" if manual is not None else "复练清单"
     practice = f"[Automatic checklist · 自动复练清单]({auto}.md)"
     if manual is not None:
         practice = "[Curated checklist · 人工复练清单](复练清单.md) · " + practice
     overview.append(practice)
-    featured = (history or {}).get("featured") or {}
+    featured = history.get("featured") or {}
     if featured.get("links"):
         overview.extend(["## " + _md(featured["title"]), _md(featured["body"]), " · ".join(
-            f"[{_md(item['label'])}](index.html#id={item['id']}&t={item['t']})"
+            f"[{_md(item['label'])}](index.html#id={item['id']}&t={replay_seconds(item['t'])})"
             for item in featured["links"])])
-    guide = ["# Interview index · 面试知识库", "[All cards · 分类题库](分类题库.md) · "
-             + practice + " · [Sessions · 场次清单](场次清单.csv)"]
-    questions = ["# Questions by tag · 分类题库", "[Home · 首页](index.html#home)"]
+    guide = ["# Interview index · 面试知识库", reader + " · [Markdown · 我的面试档案](我的面试档案.md)",
+             "[All cards · 分类题库](分类题库.md) · "
+             + practice + " · [Sessions · 场次清单](场次清单.csv)", totals]
+    questions = ["# Questions by tag · 分类题库",
+                 f"{index} · [Search · 检索与回听]({search}) · [Home · 首页](index.html#home)"]
     worksheet = ["# Automatic checklist · 自动复练清单", "[Practice · 开始复练](index.html#practice)"]
-    tags, topics, banks = defaultdict(list), defaultdict(list), defaultdict(list)
+    tags, untagged = defaultdict(list), defaultdict(list)
+    topics, banks = defaultdict(list), defaultdict(list)
     output = {}
     shortcuts = []
     csv_text = io.StringIO()
@@ -210,38 +275,50 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
         writer.writerow([day, label, duration, len(s["segments"]), len(s["cards"]),
                          f"{size / 1048576:.2f}", f"{audio_size / 1048576:.2f}"])
         links = [f"[Review · 复盘](04-reviews/{uid}.md)", f"[Read · 对照文字](index.html#id={uid}&t=0)"]
-        for field, title in (("audio", "Audio"), ("plain", "TXT"), ("transcript", "Transcript")):
+        for field, title in (("audio", "Audio · 音频"), ("plain", "TXT"), ("transcript", "Transcript · 转写")):
             if s.get(field):
                 links.append(f"[{title}]({s[field]})")
         if s.get("video"):
             # Use only the previously resolved local URI. Never execute or copy an old shortcut.
             video = s["video"]
             if video.startswith("file:///") and not any(c in video for c in "\r\n"):
-                links.append(f"[Video]({video})")
+                links.append(f"[Video · 录屏]({video})")
                 output[f"01-sources/recordings/{uid}.url"] = "[InternetShortcut]\nURL=" + video
                 shortcuts.append(f"- [{name}]({uid}.url) · [Video · 录屏]({video})")
         rows.append(f"| {day} | [{name}](index.html#id={uid}) | {duration} | {len(s['cards'])} | "
                     + " · ".join(links) + " |")
         for card in s["cards"]:
-            tags[card.get("tag") or card["category"]].append((s, card))
+            if card.get("tag"):
+                tags[card["tag"]].append((s, card))
+            else:
+                untagged[card["category"]].append((s, card))
             topics[card["topic"]].append((s, card))
             banks[card["category"]].append((s, card))
+    tags = _ordered(tags, history.get("tagOrder", []))
+    topics = _ordered(topics, history.get("groupsByCode", {}).values())
+    reports = _reports_index(history)
     table = "\n".join(rows)
-    overview.extend(["| Category · 专题 | Q&A · 问答 | Sessions · 覆盖场次 | Focus · 练习重点 |\n"
+    overview.extend(["## 05 · Question bank · 分类题库",
+                     "| Category · 专题 | Q&A · 问答 | Sessions · 覆盖场次 | Focus · 练习重点 |\n"
                      "|---|---:|---:|---|"])
     for key in CATEGORIES:
         pairs = banks[key]
-        desc = (history or {}).get("categoryDescriptions", {}).get(key, "")
-        overview[-1] += (f"\n| [{key}](05-question-bank/{key}.md) | {len(pairs)} | "
+        desc = history.get("categoryFocus", {}).get(key) or history.get("categoryDescriptions", {}).get(key, "")
+        overview[-1] += (f"\n| [{_category_title(key, history)}](05-question-bank/{key}.md) | {len(pairs)} | "
                          f"{len({s['id'] for s, _ in pairs})} | {_md(desc)} |")
-    overview.extend([table, " · ".join(f"[{k}](06-analysis/{k}.md)" for k in
-                                        ("frequency", "gaps", "expression", "timeline"))])
-    if (history or {}).get("reports"):
-        overview.append(" · ".join(f"[{_md(r['title'])}](index.html#report{i})"
-                                   for i, r in enumerate(history["reports"])))
-    guide.extend([table, "| Topic · 主题 | Sessions · 覆盖场次 | Q&A · 问答 |\n|---|---:|---:|"])
+    sources = ["[01 Sources · 原始清单](01-sources/manifest.json)"]
+    if history.get("sourceGuide"):
+        sources.append(f"[01 Original guide · 原始说明](legacy-original/{quote(history['sourceGuide'])})")
+    if shortcuts or history.get("shortcutFolders"):
+        sources.append("[01 Recordings · 录屏说明](01-sources/recordings/README.md)")
+    sources.extend(["[02 Audio · 音频](02-audio/)", "[03 Transcripts · 文字转写](03-transcripts/)",
+                    "[04 Reviews · 单场复盘](04-reviews/)"])
+    overview.extend([*reports, "## Materials · 场次资料", " · ".join(sources), table])
+    guide.extend([*reports, "## Sessions · 面试场次", table])
+    if tags:
+        guide.extend(["## Original tags · 原始标签", _coverage("Tag · 原始标签", tags)])
+    guide.extend(["## Topics · 细分方向", _coverage("Topic · 主题", topics)])
     for topic, pairs in topics.items():
-        guide[-1] += f"\n| {_md(topic)} | {len({s['id'] for s, _ in pairs})} | {len(pairs)} |"
         s, card = min(pairs, key=lambda pair: (pair[1].get("mastery") != "practice",
                                                not pair[1].get("note")))
         cue = _link(s, card["t"], card).replace("](../", "](")
@@ -250,6 +327,9 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
     for tag, pairs in tags.items():
         questions.append(f"## {_md(tag)} · {len(pairs)}")
         questions.extend(_card(s, c).replace("](../", "](") for s, c in pairs)
+    for key, pairs in untagged.items():
+        questions.append(f"## {_category_title(key, history)} · {len(pairs)}")
+        questions.extend(_card(s, c).replace("](../", "](") for s, c in pairs)
     for key, lines in (("我的面试档案", overview), ("面试知识库", guide),
                        ("分类题库", questions), (auto, worksheet)):
         output[key + ".md"] = "\n\n".join(lines)
@@ -257,7 +337,7 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
         output["复练清单.md"] = (manual.rstrip() + "\n\n---\n\n"
                              "[Original · 人工原稿](legacy-original/复练清单.md) · "
                              "[Automatic checklist · 自动复练清单](自动复练清单.md)")
-    folders = (history or {}).get("shortcutFolders", [])
+    folders = history.get("shortcutFolders", [])
     for i, folder in enumerate(folders, 1):
         relative = quote(folder) + "/" if folder != "." else ""
         shortcuts.append(f"- [Original shortcuts · 旧版快捷方式 {i}](../../legacy-original/{relative})")
@@ -272,6 +352,8 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
 
 def reader_html(sessions, insights, history):
     template = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
+    extras = Path(__file__).with_name("board_extras.js").read_text(encoding="utf-8")
+    template = template.replace("/*__BOARD_EXTRAS__*/", extras)
     for suffix in ("css", "js"):
         asset = Path(__file__).with_name("overview." + suffix).read_text(encoding="utf-8")
         template = template.replace("/*__BOARD_" + suffix.upper() + "__*/", asset)
@@ -331,7 +413,7 @@ def export(root: Path, sessions: list[dict], history=None):
     if history:
         originals = root / "06-analysis" / "original"
         originals.mkdir()
-        for key, report in zip(("frequency", "gaps", "expression", "timeline"), history["reports"]):
+        for key, report in zip(_REPORT_KEYS, history["reports"]):
             _write(originals / f"{key}.md", report["text"].replace("](../index.html#", "](../../index.html#"))
     for name, body in directory_files(root, sessions, history).items():
         dest = root / name
