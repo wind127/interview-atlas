@@ -33,6 +33,19 @@ async function check() {
     };
     const click = (name, scope = ".ov") => page.locator(scope).getByRole("button", {name, exact: true}).first().click();
     const submit = () => click("Save", "#editor");
+    const discard = async expected => {
+      // Inspect the same click, before the asynchronous dialog close event.
+      // The next user action may be a reload or another edit.
+      await page.locator("#confirm .danger").evaluate(button=>{
+        button.addEventListener("click",()=>{
+          const prefix="interview-atlas:notes:v1:"+location.pathname+":";
+          const key=Object.keys(localStorage).find(k=>k.startsWith(prefix));
+          window.notesAtDiscard=JSON.parse(localStorage.getItem(key)).notes.map(n=>n.note);
+        },{once:true});
+      });
+      await click("Discard", "#confirm");
+      assert.deepEqual(await page.evaluate(()=>window.notesAtDiscard),expected);
+    };
     const add = async text => {
       await click("Add comment");
       await page.fill("#editor textarea", text);
@@ -70,7 +83,7 @@ async function check() {
     await click("Edit", ".ovNote");
     await page.fill("#editor textarea", "Revert me");
     await click("Cancel", "#editor");
-    await click("Discard", "#confirm");
+    await discard(["Edited without Save"]);
     await reloadBoard();
     assert.match(await notes.innerText(), /Edited without Save/);
     await click("Delete", ".ovNote");
@@ -78,7 +91,7 @@ async function check() {
     await click("Add comment");
     await page.fill("#editor textarea", "Cancel new");
     await page.keyboard.press("Escape");
-    await click("Discard", "#confirm");
+    await discard([]);
     await reloadBoard();
     assert.equal(await notes.count(), 0);
     const hostile = "Did it help? </textarea><img src=x onerror=alert(1)>";

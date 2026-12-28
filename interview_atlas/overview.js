@@ -204,7 +204,8 @@ const overview=(()=>{
     body.append(note);
     if(isComment){
       body.append(hint);
-      editor.addEventListener('close',()=>persist(),{once:true});
+      // A reload can start before the asynchronous dialog close event.
+      rollbackEdit=()=>persist();
     }
     editor.replaceChildren(heading('editor',title,panels(entry.origin)[entry.panel].title,dismissEditor),body,
       el('div','modalFoot',btn('outline',T('Cancel','取消'),dismissEditor),apply));

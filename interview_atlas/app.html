@@ -982,7 +982,7 @@ function directory(){
 }
 // Only the review fields cross the CLI boundary. The full HTML keeps source metadata.
 const editor=$('editor'),confirmBox=$('confirm'),exportsBox=$('export');
-let pending=false,lastDownload='',changedForm=()=>false;
+let pending=false,lastDownload='',changedForm=()=>false,rollbackEdit=null;
 function leaveWarning(event){
   if(!pending&&!changedForm())return;
   event.preventDefault();event.returnValue=true;
@@ -1014,11 +1014,14 @@ function ask(title,detail,yes,commit){
 }
 function closeEditor(){
   editor.close();editor.replaceChildren();
-  changedForm=()=>false;watchChanges();
+  changedForm=()=>false;rollbackEdit=null;watchChanges();
 }
 function dismissEditor(){
   if(!changedForm()){closeEditor();return}
-  ask(T('Discard changes?','放弃修改？'),T('Changes in this form have not been applied.','编辑框中的修改尚未应用。'),T('Discard','放弃修改'),closeEditor);
+  ask(T('Discard changes?','放弃修改？'),T('Changes in this form have not been applied.','编辑框中的修改尚未应用。'),T('Discard','放弃修改'),()=>{
+    rollbackEdit?.();
+    closeEditor();
+  });
 }
 editor.oncancel=event=>{event.preventDefault();dismissEditor()};
 function plainCard(c){
