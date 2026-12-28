@@ -85,6 +85,7 @@ async function check() {
     await click("Cancel", "#confirm");
     await click("Delete card", "#editor");
     await click("Delete card", "#confirm");
+    assert(!await page.locator("#editor").isVisible(), "Deleting a card must close the editor");
     await click("Export");
     await download("Download edited HTML", "copy.html");
     await download("Export edits JSON", "edits.json");

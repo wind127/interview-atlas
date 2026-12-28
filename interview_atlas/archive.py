@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import csv
+import io
 import html
 import json
 from pathlib import Path
@@ -10,6 +12,7 @@ import re
 from statistics import median
 
 from .review import CATEGORIES
+from .static_board import static_board
 from .analysis import analyze, enrich, session_review
 
 
@@ -51,6 +54,8 @@ def _source(s, c):
 
 def _card(s, c):
     lines = [f"### {_md(c['q'])}", _source(s, c), f"**Answer**  \n{_md(c['a'])}"]
+    if c.get("tag"):
+        lines.insert(2, "**Tag · 原始标签**  " + _md(c["tag"]))
     if c.get("mastery") and c["mastery"] != "unknown":
         lines.append("**Self-assessment** · " + c["mastery"])
     if c["note"]:
@@ -141,23 +146,122 @@ def _question_bank(key, pairs, history=None):
     description = (history or {}).get("categoryDescriptions", {}).get(key)
     if description:
         content.append(_md(description))
-    content.append("[Home](../index.html#home) · [Topic frequency](../index.html#report0) · "
-                   "[Practice](../index.html#practice)")
+    checklist = any(entry["name"] == "复练清单.md" for entry in (history or {}).get("catalog", []))
+    practice = ("[Checklist · 复练清单](../legacy-original/复练清单.md)" if checklist
+                else "[Practice](../index.html#practice)")
+    content.append("[Home](../index.html#home) · [Topic frequency](../index.html#report0) · " + practice)
     chapters = defaultdict(list)
     for s, card in pairs:
         chapters[card["topic"]].append((s, card))
     if not chapters:
         content.append("No cards in this category yet.")
     else:
-        links = []
+        links = ["| Topic · 方向 | Cards · 问答 | First example · 首条回听 |", "|---|---:|---|"]
         for topic, rows in chapters.items():
             s, card = rows[0]
-            links.append(f"- {_md(topic)} · {_link(s, card['t'], card)}")
+            links.append(f"| {_md(topic)} | {len(rows)} | {_link(s, card['t'], card)} |")
         content.append("## Topics\n\n" + "\n".join(links))
         for topic, rows in chapters.items():
             content.append("## " + _md(topic))
             content.extend(_card(s, card) for s, card in rows)
     return "\n\n".join(content)
+
+
+def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
+    """Regenerate offline indexes from the current sessions, including additions."""
+    overview = ["# Interview Atlas · 我的面试档案", "[Reader · 打开网页](index.html#home)"]
+    guide = ["# Interview index · 面试知识库", "[All cards · 分类题库](分类题库.md) · "
+             "[Practice list · 复练清单](复练清单.md) · [Sessions · 场次清单](场次清单.csv)"]
+    questions = ["# Questions by tag · 分类题库", "[Home · 首页](index.html#home)"]
+    worksheet = ["# Practice list · 复练清单", "[Practice · 开始复练](index.html#practice)"]
+    tags, topics, banks = defaultdict(list), defaultdict(list), defaultdict(list)
+    output = {}
+    shortcuts = []
+    csv_text = io.StringIO()
+    writer = csv.writer(csv_text, lineterminator="\n")
+    writer.writerow(["文件修改日", "场次", "时长", "转写段数", "问答组数", "原视频 MiB", "音频 MiB"])
+    rows = ["| Date · 日期 | Session · 场次 | Duration · 时长 | Q&A · 问答 | Files · 材料 |",
+            "|---|---|---:|---:|---|"]
+    for s in sessions:
+        uid, name = s["id"], _md(s["name"])
+        day, duration = s.get("date") or "", _time(s.get("duration") or 0)
+        size = s.get("size") or 0
+        # Spreadsheet programs may evaluate a session label as a formula.
+        label = " ".join(s["name"].split())
+        if label.startswith(("=", "+", "-", "@")):
+            label = "'" + label
+        audio = root / s["audio"] if s.get("audio") else None
+        audio_size = audio.stat().st_size if audio and audio.is_file() else 0
+        writer.writerow([day, label, duration, len(s["segments"]), len(s["cards"]),
+                         f"{size / 1048576:.2f}", f"{audio_size / 1048576:.2f}"])
+        links = [f"[Review · 复盘](04-reviews/{uid}.md)"]
+        for field, title in (("audio", "Audio"), ("plain", "TXT"), ("transcript", "Transcript")):
+            if s.get(field):
+                links.append(f"[{title}]({s[field]})")
+        if s.get("video"):
+            # Use only the previously resolved local URI. Never execute or copy an old shortcut.
+            video = s["video"]
+            if video.startswith("file:///") and not any(c in video for c in "\r\n"):
+                links.append(f"[Video]({video})")
+                output[f"01-sources/recordings/{uid}.url"] = "[InternetShortcut]\nURL=" + video
+                shortcuts.append(f"- [{name}]({uid}.url) · [Video · 录屏]({video})")
+        rows.append(f"| {day} | [{name}](index.html#id={uid}) | {duration} | {len(s['cards'])} | "
+                    + " · ".join(links) + " |")
+        for card in s["cards"]:
+            tags[card.get("tag") or card["category"]].append((s, card))
+            topics[card["topic"]].append((s, card))
+            banks[card["category"]].append((s, card))
+    table = "\n".join(rows)
+    overview.extend(["| Category · 专题 | Q&A · 问答 | Sessions · 覆盖场次 | Focus · 练习重点 |\n"
+                     "|---|---:|---:|---|"])
+    for key in CATEGORIES:
+        pairs = banks[key]
+        desc = (history or {}).get("categoryDescriptions", {}).get(key, "")
+        overview[-1] += (f"\n| [{key}](05-question-bank/{key}.md) | {len(pairs)} | "
+                         f"{len({s['id'] for s, _ in pairs})} | {_md(desc)} |")
+    overview.extend([table, " · ".join(f"[{k}](06-analysis/{k}.md)" for k in
+                                        ("frequency", "gaps", "expression", "timeline"))])
+    guide.extend([table, "| Topic · 主题 | Sessions · 覆盖场次 | Q&A · 问答 |\n|---|---:|---:|"])
+    for topic, pairs in topics.items():
+        guide[-1] += f"\n| {_md(topic)} | {len({s['id'] for s, _ in pairs})} | {len(pairs)} |"
+        s, card = min(pairs, key=lambda pair: (pair[1].get("mastery") != "practice",
+                                               not pair[1].get("note")))
+        cue = _link(s, card["t"], card).replace("](../", "](")
+        prompt = _md(card.get("note") or card["q"])
+        worksheet.append(f"- [ ] **{_md(topic)}** · {cue} · {prompt}")
+    for tag, pairs in tags.items():
+        questions.append(f"## {_md(tag)} · {len(pairs)}")
+        questions.extend(_card(s, c).replace("](../", "](") for s, c in pairs)
+    for key, lines in (("我的面试档案", overview), ("面试知识库", guide),
+                       ("分类题库", questions), ("复练清单", worksheet)):
+        output[key + ".md"] = "\n\n".join(lines)
+    if shortcuts:
+        output["01-sources/recordings/README.md"] = (
+            "# Original recordings · 原始录屏\n\n"
+            "These shortcuts only reference local files. Keep the recordings in place.\n\n"
+            "这些快捷方式指向本机文件。请保留录屏原件及其位置。\n\n" + "\n".join(shortcuts))
+    output["场次清单.csv"] = "\ufeff" + csv_text.getvalue()
+    return output
+
+
+def reader_html(sessions, insights, history):
+    template = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
+    for suffix in ("css", "js"):
+        asset = Path(__file__).with_name("overview." + suffix).read_text(encoding="utf-8")
+        template = template.replace("/*__BOARD_" + suffix.upper() + "__*/", asset)
+    data = [{k: v for k, v in s.items() if k not in {"source", "method"}} for s in sessions]
+    payload = _json({"sessions": data, "insights": insights, "legacy": history}).replace("<", r"\u003c")
+    if template.count("__ATLAS_DATA__") != 1 or template.count("<!--STATIC_BOARD-->") != 1:
+        raise RuntimeError("Reader template is missing or ambiguous.")
+    before, after = template.split("__ATLAS_DATA__")
+    return before.replace("<!--STATIC_BOARD-->", static_board(data, insights, history)) + payload + after
+
+
+def alias_html(target, fallback=""):
+    return ('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+            '<title>Interview Atlas</title><a href="index.html' + target + '">Interview Atlas</a>'
+            '<noscript>' + fallback + '</noscript>'
+            '<script>location.replace("index.html"+(location.hash||"' + target + '"))</script>')
 
 
 def export(root: Path, sessions: list[dict], history=None):
@@ -203,22 +307,17 @@ def export(root: Path, sessions: list[dict], history=None):
         originals.mkdir()
         for key, report in zip(("frequency", "gaps", "expression", "timeline"), history["reports"]):
             _write(originals / f"{key}.md", report["text"].replace("](../index.html#", "](../../index.html#"))
-    template = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
-    for suffix in ("css", "js"):
-        asset = Path(__file__).with_name("overview." + suffix).read_text(encoding="utf-8")
-        template = template.replace("/*__BOARD_" + suffix.upper() + "__*/", asset)
-    data = [{k: v for k, v in s.items() if k not in {"source", "method"}} for s in sessions]
-    payload = _json({"sessions": data, "insights": insights, "legacy": history}).replace("<", r"\u003c")
-    if template.count("__ATLAS_DATA__") != 1:
-        raise RuntimeError("Reader template is missing or ambiguous.")
-    _write(root / "index.html", template.replace("__ATLAS_DATA__", payload))
+    for name, body in directory_files(root, sessions, history).items():
+        dest = root / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _write(dest, body)
+    _write(root / "index.html", reader_html(sessions, insights, history))
     if history:
         for page in history["pages"]:
             target = "#overview" if page == "面试复练概览.html" else (
                 "#bank" if page == "面试检索与回听.html" else "#home")
-            _write(root / page, '<!doctype html><meta charset="utf-8"><title>Interview Atlas</title>'
-                   '<a href="index.html' + target + '">Interview Atlas</a>'
-                   '<script>location.replace("index.html"+(location.hash||"' + target + '"))</script>')
+            fallback = static_board(sessions, insights, history) if target == "#overview" else ""
+            _write(root / page, alias_html(target, fallback))
         if history.get("overview"):
             _write(root / "transfer-notes.html",
                    Path(__file__).with_name("transfer.html").read_text(encoding="utf-8"))

@@ -157,15 +157,25 @@ Every newly generated session review covers all extracted cards. Local rules ide
 
 新建单场复盘覆盖已提取的所有题卡。本地规则从回答中选取原句，保留先后顺序，给出核实方向和练习。它仍可能漏判否定或说话人切换，精编需要本人复核。使用前请核对日期、数字、表述和说话人。改动问题、回答或分类时，未改过的自动建议会标为待更新。导出题卡修改 JSON 后重建即可刷新，人工改过的备注优先保留。
 
+### Local files and navigation · 本地文件与导航
+
+Search while typing on a wide page. Clear the search to return. Switch between **Search all** and **Keep filters** in the bank. The first 40 answers open in multi-card mode. Use the session table to compare rounds. Each audio row has a player. If a local download opens a new tab, use the browser’s **Save link as** command. **Current clip** links contain the session ID and second. They open silently. Viewing context while listening to the same session keeps playback going. Switching sessions pauses by default. Enable **Keep playing across sessions** for continuous playback.
+
+在首页等宽页输入即可检索，清空后返回。题库可切换全库与原筛选范围，多题阅读默认展开前 40 题。单场复盘内可展开场次总览表。音频表每行都能播放，本地下载若打开新标签页，可右键选择「链接另存为」。「当前片段」链接只记录场次标识和秒数，打开时静默定位。同场边听边看原文会继续播放，切场默认暂停，可开启「切场续播」。
+
+Builds regenerate four Markdown indexes and a session CSV at the root. Category exports include original tags when available, chapter counts and a link to the original practice checklist if present. The separate practice queue and current worksheet remain available. Local recordings get Windows URL shortcuts and a directory in `01-sources/recordings`. Moving the media can break these links. Treat the entire archive as private. Browser edits require export and rebuild to update files on disk.
+
+重建会更新根目录四份 Markdown 和场次 CSV。分类导出含已有的原始标签、各章题数，迁移过人工复练清单时可直达原件。新版复练队列和当前清单仍保留。可访问的本机录屏在 `01-sources/recordings` 有 Windows 快捷方式和索引，移动录屏可能使链接失效。整个输出目录都应私下保管。网页改题后需要导出修改并重建才能更新磁盘文件。
+
 ### Private annotations · 私人批注
 
 Open **Review board** for the current analysis or the imported panels. Select a theme, comment on a panel, or mark a passage as a suggestion, keeper, question or concern. Copying a reply only prepares text. Nothing is sent. The browser stores notes for this page when permitted. Export notes before moving the archive, clearing storage or switching profiles. Keep the backup private because it can include quoted text. Practice drafts stay in memory. Card edits, board notes and the HTML archive have separate exports.
 
-「复练概览」可以在本次分析和导入的历史面板间切换，可换主题、写面板评论、将段落标为建议、保留、疑问或顾虑。复制回复只生成文字。浏览器允许时会在本地保存批注，移动目录、清理存储或切换配置前要导出批注 JSON。备份含引用片段，请私下保存。复练输入只在内存里。题卡修改、面板批注、网页副本分别导出。
+「复练概览」可以在本次分析和导入的历史面板间切换，可换主题、写面板评论、将段落标为建议、保留、疑问或关注。复制回复只生成文字。浏览器允许时会在本地保存批注，移动目录、清理存储或切换配置前要导出批注 JSON。备份含引用片段，请私下保存。复练输入只在内存里。题卡修改、面板批注、网页副本分别导出。
 
-Panel comments save as you type if browser storage is available. Cancel restores the previous text. Print all five panels without annotations, comments or controls. When importing an old backup, matched passages receive their marks immediately. Check **Unmatched legacy notes** for entries you can reattach manually. They remain in the notes export.
+Panel comments save as you type if browser storage is available. Cancel restores the previous text. Printing hides private notes by default. **Print with annotations** includes attached highlights for a single print job, never panel comments. Disable annotation mode to read without editing. Reply summaries support grouping by panel or by comments and annotations. A legacy transfer without an archive ID cannot prove its origin. Check the destination and preview before accepting. The static five-panel fallback works without JavaScript. Use the path-adjusted source download beside the reader to follow links. Check **Unmatched legacy notes** for entries you can reattach manually. They remain in the notes export.
 
-浏览器允许本地存储时，面板评论随输入保存，取消可恢复原文。打印时会列出全部五个面板，隐藏标注、评论和操作按钮。导入旧批注时，能匹配的直接恢复，其余留在「未匹配的旧版批注」中，可手动关联，导出时也会保留。
+浏览器允许本地存储时，面板评论随输入保存，取消可恢复原文。打印默认隐藏私人批注。「带标注打印」仅在本次打印中显示已关联的标注，面板评论始终不打印。可关闭标注模式专心阅读。回复可按面板或按评论与标注分组。旧包缺少档案标识时无法自动判断归属，请核对目标和预览再确认。未匹配的条目可手动关联，导出时也会保留。禁用 JavaScript 仍能阅读静态五面板。要在根目录使用源稿中的链接，请选补全路径版并与网页同级保存。
 
 1. If you saved notes on the earlier six-folder review board, open **Manage data → Local transfer guide**. Drag the green link to your bookmarks bar. Open the original board at its original location in the same browser profile. Activate that bookmark on the local page and save the notes file privately.
 2. Open **Review board** in the new archive and import the JSON. Confirm the import after reviewing the prompt. Verify your comments and marks. Remove the temporary bookmark. The exporter reads only the current board’s two note entries. It leaves the originals untouched and cannot recover cleared storage.

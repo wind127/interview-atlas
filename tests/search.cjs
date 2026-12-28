@@ -20,11 +20,16 @@ const payload = JSON.parse(original);
 const [cedar, pine] = payload.sessions;
 const card = (category, topic, tag, q, a) => ({ category, topic, tag, q, a, t: 0 });
 cedar.name = "Cedar";
+cedar.legacyId = "01";
+cedar.reviewText = "# Cedar original";
+cedar.date = "2026-10-01";
 cedar.cards = [
   card("projects", "Migration", "C++", "Which files changed?", "The manifest."),
   card("coding", "Indexing", "Shared", "Which tree?", "A trie."),
   card("coding", "Testing", "Shared", "What did you test?", "The parser.")
 ];
+cedar.cards.forEach((c, i) => { c.t = 66 + i; });
+cedar.cards[0].note = "Measure rollout.";
 pine.name = "Pine";
 pine.cards = [
   card("fundamentals", "Testing", "Shared", "Which checks?", "Two checks."),
@@ -54,9 +59,103 @@ async function check() {
     const count = async n => assert.equal(await page.innerText(".matchCount"), "Matching sessions · " + n);
     const cards = page.locator(".questionList details");
     const open = page.locator(".questionList details[open]");
+    // Cross both page boundaries and keep the legacy first batch open.
+    const large = structuredClone(payload);
+    large.legacy = null;
+    large.sessions[0].cards = Array.from({ length: 42 }, (_, i) => ({
+      ...cedar.cards[0], q: "Prompt " + i, a: "Response " + i, t: 60 + i
+    }));
+    large.sessions[0].segments = Array.from({ length: 80 }, (_, i) => ({
+      text: "Segment " + i, start: i, end: i + 1
+    }));
+    const extra = path.join(output, "batches.html");
+    fs.writeFileSync(extra, html.replace(original, () => JSON.stringify(large)));
+    await page.goto(pathToFileURL(extra).href + "#bank");
+    await button("Read multiple").click();
+    assert.equal(await cards.count(), 44);
+    assert.equal(await open.count(), 40);
+    assert.equal(await open.last().locator(".answer").innerText(), "Response 39");
+    assert.equal(await cards.nth(41).locator("summary time").innerText(), "01:41");
+    const sourceAt33 = cards.nth(32).locator(".keyline .readLink").first();
+    const paperOffset = () => page.locator("#paper").evaluate(n => n.scrollTop);
+    await sourceAt33.scrollIntoViewIfNeeded();
+    const beforeBack = await paperOffset();
+    assert(beforeBack > 1000);
+    await sourceAt33.click();
+    await page.waitForSelector(".reviewDirectory");
+    await page.goBack();
+    await sourceAt33.waitFor();
+    assert.equal(await open.count(), 40);
+    assert(Math.abs(await paperOffset() - beforeBack) < 2, "Back restores the exact reading position");
+    await button("Expand all").click();
+    assert.equal(await open.count(), 44);
+    assert.equal(await open.last().locator(".answer").innerText(), "The input.");
+    await button("Collapse all").click();
+    assert.equal(await open.count(), 0);
+    await button("Transcript lines · 83").click();
+    const captured = [];
+    for (const n of [40, 40, 3]) {
+      if (captured.length) await button("Next page").click();
+      const batch = await page.locator("#content .segment span").allInnerTexts();
+      assert.equal(batch.length, n);
+      captured.push(...batch);
+    }
+    assert.deepEqual(captured, large.sessions.flatMap(s => s.segments.map(l => l.text)));
+    await page.setViewportSize({ width: 320, height: 610 });
+    await nav("home");
+    await page.fill(".quickSearch input", "Pine");
+    await page.locator("#search").waitFor();
+    await page.keyboard.type(" Which");
+    await page.keyboard.press("Enter");
+    await pressed("Cards · 1");
+    assert.equal(await page.innerText("#content .question"), "Which checks?");
+    assert(await page.evaluate(() => document.body.scrollWidth <= 320));
+    await button("Browse").click();
+    await page.click("#clear");
+    await page.locator(".quickSearch input").waitFor();
+    assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), "home");
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(pathToFileURL(file).href+"#bank");
     await page.click("#translate");
+    assert.deepEqual(await page.locator(".bankCategories button").allInnerTexts(),
+      ["Fundamentals · 1", "Projects · 1", "Coding · 3", "Scenarios · 0", "Behavioral · 0"]);
+    assert.equal(await page.getByRole("region", { name: "Reading area" }).count(), 1);
+    assert.equal(await page.getAttribute("#search", "aria-describedby"), "searchHint");
+    assert.match(await page.innerText("#searchHint"), /spaces/);
+    const live = page.locator("#searchStatus");
+    assert.equal(await live.getAttribute("role"), "status");
+    assert.equal(await live.getAttribute("aria-live"), "polite");
+    await button("Fundamentals · 1").click();
+    assert.equal(new URL(page.url()).hash, "#bankK");
+    await pressed("Keep filters");
+    await query("项目深挖");
+    await pressed("Search all");
+    await pressed("Cards · 1");
+    assert.equal(await page.innerText(".question"), "Which files changed?");
+    assert.equal(await input("Category").inputValue(), "fundamentals");
+    assert.match(await page.innerText(".categoryDescription"), /Projects/);
+    await button("Keep filters").click();
+    await pressed("Cards · 0");
+    await button("Search all").click();
+    await pressed("Cards · 1");
+    await page.click("#clear");
+    await pressed("Keep filters");
+    assert.equal(await page.innerText(".question"), "Which checks?");
+    await query("manifest");
+    await pressed("Cards · 0");
+    await button("Search all").click();
+    await pressed("Cards · 1");
+    await button("Original review").click();
+    assert.match(await page.innerText("#reader .modalBody"), /Cedar original/);
+    await page.keyboard.press("Escape");
+    await page.locator("#reader").waitFor({state:"hidden"});
+    await page.click("#reset");
+    for (const keyword of ["2026-10-01", "Cedar", "manifest", "rollout", "C++", "Migration", "Which tree?"]) {
+      await query(keyword);
+      await pressed("Cards · " + (["2026-10-01", "Cedar"].includes(keyword) ? 3 : keyword === "C++" ? 2 : 1));
+    }
     await query("Which");
+    assert.match(await live.innerText(), /3 questions.*Transcript lines · 2.*2 sessions/);
     await page.click(".sheet .keyline .readLink");
     assert.equal(await page.inputValue("#search"), "Which");
     await page.goBack();
@@ -65,15 +164,38 @@ async function check() {
     assert(!/Which|Cedar/.test(page.url()+await page.title()));
     for (const mode of ["home", "videos", "audio", "transcripts", "reports", "overview", "manage"]) {
       await nav(mode);
+      assert.equal(await page.getAttribute(".quickSearch input", "aria-describedby"), "searchHint");
+      await page.fill(".quickSearch input", "Pine Whi");
+      await page.locator("#content .question").waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement.id), "search");
+      await page.keyboard.type("ch");
+      assert.equal(await page.inputValue("#search"), "Pine Which");
+      await page.click("#clear");
+      assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), mode);
       await page.fill(".quickSearch input", "Pine Which");
       if (mode === "reports") await page.click(".quickSearch button");
       else await page.press(".quickSearch input", "Enter");
       await pressed("Cards · 1");
       assert.equal(await page.innerText(".question"), "Which checks?");
       await count(1);
+      if (mode === "videos") {
+        await page.goBack();
+        await page.locator(".quickSearch input").waitFor();
+        await page.goForward();
+        await pressed("Cards · 1");
+        assert.equal(await page.inputValue("#search"), "Pine Which");
+        assert(!/Pine|Which/i.test(page.url() + await page.title() + await page.evaluate(() => JSON.stringify(history.state))));
+      }
+      if (mode !== "manage") {
+        await page.fill("#search", "");
+        await page.waitForSelector(".quickSearch input");
+        assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), mode);
+      }
     }
 
     await query("");
+    assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), "manage");
+    await nav("bank");
     await input("Topics").selectOption("Migration");
     await input("Category").selectOption("coding");
     assert.equal(await input("Topics").inputValue(), "");
@@ -103,6 +225,13 @@ async function check() {
     await button("Transcript lines · 3").click();
     await input("Session scope").selectOption(cedar.id);
     await pressed("Transcript lines · 3");
+    await page.click("#reset");
+    await pressed("Transcript lines · 6");
+    assert.equal(await page.locator("#content .segment").count(), 6);
+    await input("Session scope").selectOption(cedar.id);
+    await input("Tag").selectOption("Shared");
+    await pressed("Transcript lines · 3");
+    await input("Tag").selectOption("");
     await query("Which");
     await pressed("Transcript lines · 1");
     await query("C++");
@@ -115,6 +244,8 @@ async function check() {
     assert.equal(await page.inputValue("#search"), "C++");
     assert.equal(await page.innerText("h1"), "Cedar");
     assert.equal(await page.innerText("#content .sheet .cardTag mark"), "C++");
+    await query("");
+    assert.deepEqual(await page.locator("#content .sheet .cardTag").allInnerTexts(), ["C++", "Shared", "Shared"]);
     await nav("bank");
     for(const section of ["sessions", "topics", "practice"]){
       await nav(section);
@@ -136,6 +267,30 @@ async function check() {
     await query("");
     await button("Read multiple").click();
     assert.equal(await cards.count(), 5);
+    assert.equal(await open.count(), 5);
+    await open.first().getByRole("button", { name: "Original review" }).click();
+    assert.match(await page.innerText("#reader .modalBody"), /Cedar original/);
+    await page.keyboard.press("Escape");
+    await page.locator("#reader").waitFor({state:"hidden"});
+    await query("Spoken");
+    await pressed("Transcript lines · 2");
+    assert.equal(await page.locator("#content .segment").count(), 2);
+    await query("Which");
+    await pressed("Read multiple");
+    assert.equal(await open.count(), 3);
+    await query("Spoken");
+    await button("Read multiple").click();
+    await pressed("Read multiple");
+    assert.equal(await page.locator("#content .segment").count(), 0);
+    await query("");
+    await pressed("Read multiple");
+    assert.equal(await open.first().locator(".coach p").innerText(), "Measure rollout.");
+    await button("Collapse all").click();
+    assert.equal(await open.count(), 0);
+    assert.equal(await cards.first().locator("summary time").innerText(), "01:06");
+    await button("Expand all").click();
+    assert.equal(await open.count(), 5);
+    await button("Collapse all").click();
     assert.equal(await open.count(), 0);
     await cards.nth(0).locator("summary").click();
     await cards.nth(1).locator("summary").click();

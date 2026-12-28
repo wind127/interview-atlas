@@ -167,7 +167,9 @@ def _links(text, ids, stats, relative=''):
     for match in LINK.finditer(text):
         parts.extend((inert(text[start:match.start()]), replace(match)))
         start = match.end()
-    return "".join(parts) + inert(text[start:])
+    content = "".join(parts) + inert(text[start:])
+    # Restore Markdown block quotes only at a line boundary. HTML stays escaped.
+    return re.sub(r"(?m)^&gt;(?=\s|$)", ">", content)
 
 
 def _feature(page, ids):

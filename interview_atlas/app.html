@@ -167,7 +167,13 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 #drawerTools .inline {gap:5px}
 #drawerTools button {padding:5px 7px}
 #drawerTools select {font-size:13px;padding:5px 22px 5px 8px}
-#drawerTools #resume {color:var(--teal);font-weight:600}
+.playOption {display:inline-flex;align-items:center;gap:5px;cursor:pointer;font-size:13px}
+.playOption input {margin:0;width:16px;height:16px;accent-color:var(--pine)}
+#drawerTools .playOption {color:var(--teal);font-weight:600}
+#clipTools {display:flex;align-items:center;gap:6px 16px;flex-wrap:wrap;margin-top:7px}
+#clipTools a {font-size:13px}
+.sourceRow audio {min-width:0;margin:0;height:40px}
+.sourceRow .actions:has(audio) {min-width:0}
 #lines {overflow:auto;overflow-anchor:none;scroll-padding:20px 0;padding:6px 22px 35px;overscroll-behavior:contain}
 .segment {display:grid;width:100%;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:start;padding:13px 10px;line-height:1.65;border-bottom:1px solid #e9eee9;overflow-wrap:anywhere;white-space:pre-line}
 .segment time {font-size:13px;color:var(--teal);font-weight:600;line-height:1.9}
@@ -538,6 +544,13 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 .resultTabs button:hover:not([aria-pressed=true]) {background:#e4ede5}
 .resultTabs .matchCount {font-size:13px;color:var(--grey);margin-inline-start:auto}
 .categoryDescription {margin:0 0 20px;color:#435b52;font-size:15px;line-height:1.55;white-space:pre-line}
+.bankCategories,.readControls {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:20px}
+.bankCategories h2 {font-family:inherit;font-weight:600;margin:0 6px 0 0;font-size:15px}
+.bankCategories button,.readControls button {font-size:13px;padding:7px 10px}
+#searchHint {display:block;font-size:12px;color:var(--grey);margin:6px 0 0}
+#searchStatus {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#searchArea:empty {display:none}
+#searchArea button {flex:1}
 .questionList summary {cursor:pointer}
 .questionList summary .heroMeta {margin:6px 0 0}
 .questionList .keyline {margin:18px 0 0}
@@ -555,7 +568,7 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 .densityLabel {font-size:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px}
 .densityLabel .swap {position:relative;display:flex;align-items:center;gap:5px;color:var(--teal);font-weight:600}
 .densityLabel .swap svg {width:14px;height:14px}
-#listenBar {display:flex;gap:14px;align-items:center;font-size:14px;padding:8px 18px;background:var(--pine);color:white}
+#listenBar {display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:14px;padding:8px 18px;background:var(--pine);color:white}
 #listenBar strong {flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #listenBar button,#listenBar a {font-size:13px;font-weight:600;color:var(--lime);padding:6px 0;flex-shrink:0}
 #listenBar .stop {color:white}
@@ -563,25 +576,55 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 #lines {flex:1}
 @media(max-width:500px){
  .resultTabs button {font-size:13px;padding:7px 9px}
- #listenBar {gap:9px;font-size:12px;padding:7px 10px}
+ #listenBar {gap:4px 9px;font-size:12px;padding:7px 10px}
+ #listenBar strong {min-width:42%}
+ #listenBar .playOption {order:1;margin-left:auto;font-size:12px}
  #drawerTools {gap:6px}
 }
 @media(max-height:520px){
  #drawerTitle {padding:8px 16px}
  #drawerTitle h2 {font-size:18px}
- #transport {max-height:50%;overflow:auto;flex-shrink:0}
+ #transport {max-height:50%;overflow:auto;flex-shrink:0;padding-bottom:6px}
+ #transport audio {height:34px;margin-bottom:4px}
+ .density {height:34px}
+ .density input {height:24px}
+ .densityLabel {margin-bottom:2px}
+ #clipTools {margin-top:3px}
 }
+
+/* Keep the six source and review sections identifiable in a wide archive. */
+.navIndex,.railDates {display:none}
+@media(min-width:1090px) {
+ .wide .rail .navIndex {display:inline;margin-left:auto;font-size:11px;opacity:.8}
+ .wide .rail .railDates {display:block;font-size:12px;line-height:1.4;padding:10px 12px;color:#c8dcd4}
+}
+.jump,.pickLink {text-decoration:none}
+.scaleToggle {font-size:13px;line-height:1.4;color:var(--teal);text-decoration:underline;text-underline-offset:3px}
+.reviewDirectory {margin:0 0 16px}
+.reviewDirectory summary {font-weight:600;font-size:14px;color:var(--teal);cursor:pointer;padding:8px 0}
+.reviewDirectory .sourceTable {margin:6px 0 24px}
+.reviewDirectory .sourceRow {display:flex;flex-wrap:wrap;gap:6px 15px}
+.reviewDirectory .sourceRow.headers {display:none}
+.reviewDirectory .sourceRow .actions {margin-left:auto}
+.reviewDirectory .sourceRow span {font-size:13px}
+.reviewDirectory .sourceRow button {max-width:100%;overflow-wrap:anywhere}
+.quickLinks {display:flex;gap:8px 18px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.prose blockquote {margin:14px 0;padding:12px 18px;border-left:3px solid var(--teal);color:var(--ink);background:var(--soft)}
+@media(max-width:600px){.reviewDirectory .sourceRow .actions {margin-left:0}}
 </style>
 </head>
 <body>
-<noscript><p class="noscript">Interview Atlas requires JavaScript. Open this page in a browser with JavaScript enabled.</p></noscript>
+<noscript><style>body{overflow:auto}#shell{display:none}</style><!--STATIC_BOARD--></noscript>
+<div role="status" id="searchStatus" aria-live="polite" aria-atomic="true"></div>
 <div id="shell">
   <nav class="rail" id="rail"></nav>
   <aside id="directory">
     <div class="browser">
       <div class="inline"><div class="brand">Interview Atlas</div><button class="square" id="smallClose"></button></div>
       <div id="stats"></div>
-      <div class="searchBox"><input type="search" maxlength="200" autocomplete="off" id="search" spellcheck="false"><button id="clear"></button></div>
+      <div class="searchBox"><input type="search" maxlength="200" autocomplete="off" id="search" spellcheck="false" aria-describedby="searchHint"><button id="clear"></button></div>
+      <small id="searchHint"></small>
+      <div id="searchArea" class="resultTabs" role="group"></div>
       <div id="filters"></div>
       <div id="searchViews"></div>
       <div id="directoryTitle"></div>
@@ -724,15 +767,31 @@ function refreshIndex(){
 }
 refreshIndex();
 const drafts=new Map();
-const expandedCards=new Set();
+const cardExpansion=new Map();
 let lang=payload.legacy?'zh':'en',mode='home',topic='',cat='',narrow='',rating='',selected=sessions[0],quiz=null;
 let terms=[],pattern=null,pair=[],answers=[],related=[],matches=[],groups=[],reveal=false,debounce;
 let scope='',tag='',resultView='',hitPage=0,hitCount=0,lastQuery='',bankReturn=null,practiceTopic='';
+let quickOrigin=null,searchArea='auto',showEmptyMultiple=false;
 const pageSize=40;
+const hasFilters=()=>!!(scope||tag||cat||narrow||rating);
+const searchAll=()=>terms.length>0&&globalScope();
+function globalScope(){
+  if(mode!=='bank'||!hasFilters())return false;
+  if(searchArea!=='auto')return searchArea==='all';
+  // A different category's old or current name is a cross-category search.
+  return !!cat&&Object.keys(categories).some(k=>k!==cat&&
+    [categoryAliases[k],...categories[k]].some(name=>terms.includes(name.toLowerCase())));
+}
 const inScope=s=>!scope||scope===s.id;
-const lineView=()=>mode==='bank'&&(resultView==='lines'||(!resultView&&!answers.length&&hitCount>0&&
-  (terms.length||!(tag||cat||narrow||rating))));
+function lineView(){
+  if(mode!=='bank')return false;
+  if(resultView==='lines')return true;
+  if(resultView==='cards'||showEmptyMultiple)return false;
+  // Preserve the preferred reading mode while previewing a transcript-only hit.
+  return !answers.length&&hitCount>0&&(terms.length>0||!(tag||cat||narrow||rating));
+}
 function resetScope(){
+  quickOrigin=null;searchArea='auto';showEmptyMultiple=false;
   scope=tag=resultView=lastQuery=practiceTopic='';hitPage=0;bankReturn=null;
 }
 const T=(en,cn)=>lang==='en'?en:cn;
@@ -828,7 +887,7 @@ function goTopic(key){
   topic=key;mode='topics';rating=cat=narrow=search.value='';pair=[];panel(false);render();
 }
 function startPractice(c){
-  const saved=mode==='bank'?{scope,tag,cat,narrow,rating,resultView,query:search.value,c,scroll:choices.scrollTop,top:paper.scrollTop}:null;
+  const saved=mode==='bank'?{scope,tag,cat,narrow,rating,resultView,quickOrigin,searchArea,query:search.value,c,scroll:choices.scrollTop,top:paper.scrollTop}:null;
   resetScope();bankReturn=saved;
   if(mode==='topics')practiceTopic=c.topic;
   mode='practice';narrow=c.topic;quiz=c;rating=cat=search.value='';reveal=false;panel(false);render();
@@ -836,17 +895,20 @@ function startPractice(c){
 function backToBank(){
   const saved=bankReturn;
   if(!saved){const c=quiz;resetScope();mode='bank';quiz=c;rating=cat=narrow=search.value='';render();return}
-  ({scope,tag,cat,narrow,rating,resultView,query:search.value,c:quiz}=saved);
+  ({scope,tag,cat,narrow,rating,resultView,quickOrigin,searchArea,query:search.value,c:quiz}=saved);
   bankReturn=null;mode='bank';panel(false);render();
   choices.scrollTop=saved.scroll;paper.scrollTop=saved.top;
 }
 function reset(){
-  scope=tag=resultView='';
+  resultView=lineView()?'lines':resultView==='multiple'?'multiple':'';
+  scope=tag='';quickOrigin=null;searchArea='auto';
   rating=cat=narrow=search.value='';reveal=false;render();
 }
 function navButton(key,label){
   const b=btn('',label,()=>{$('menu').close();chooseMode(key)},key==='topics'?'compare':key==='overview'?'atlas':key);
-  b.dataset.mode=key;b.setAttribute('aria-pressed',mode===key);return b;
+  const ordinal=['videos','audio','transcripts','sessions','bank','reports'].indexOf(key)+1;
+  if(ordinal)b.append(el('span','navIndex','0'+ordinal));
+  b.dataset.mode=key;b.setAttribute('aria-label',label);b.setAttribute('aria-pressed',mode===key);return b;
 }
 function showMenu(){
   const menu=$('menu'),list=el('div','menuList');
@@ -864,20 +926,34 @@ function chrome(){
       key==='videos'?T('Sources','原始资料'):key==='sessions'?T('Review','复盘与练习'):T('Library','知识库')));
     rail.append(navButton(key,label));
   }
+  const months=sessions.map(s=>s.date.slice(0,7)).filter(Boolean).sort();
+  if(months.length)rail.append(el('small','railDates',months[0]+(months[0]===months.at(-1)?'':' – '+months.at(-1))));
   rail.append(btn('more',T('More','更多'),showMenu,'more'));
   const language=btn('',T('中文','English'),()=>{lang=lang==='en'?'zh':'en';render(false)},'language');
   language.id='translate';
   $('stats').textContent=T(meetings(sessions.length)+' · '+questions(all.length),meetings(sessions.length)+'，'+questions(all.length));
   const hint=T('Search all interviews','搜索所有面试');search.placeholder=hint;
   search.setAttribute('aria-label',hint);
+  $('searchHint').textContent=T('Separate keywords with spaces.','多个关键词用空格分隔。');
+  paper.setAttribute('role','region');
+  paper.setAttribute('aria-label',T('Reading area','阅读区'));
   named($('clear'),T('Clear search','清空搜索')).hidden=!search.value;
   named($('smallClose'),T('Close list','收起目录'));
   $('mobile').replaceChildren(icon('atlas','smallLogo'),el('strong','brand','Interview Atlas'));
   if(!wide())$('mobile').append(btn('',T('Browse','目录与搜索'),()=>panel(true),'search'));
   (phone.matches?$('mobile'):rail).append(language);
   const filters=$('filters');filters.replaceChildren();
-  if(wide())return;
-  filters.append(dropdown(T('Session scope','场次范围'),[['',T('All sessions','全部场次')],...sessions.map(s=>[s.id,s.name])],scope,v=>{scope=v;tag='';reveal=false;render()}));
+  if(wide()){$('searchStatus').textContent='';return}
+  const area=$('searchArea');area.replaceChildren();
+  area.setAttribute('aria-label',T('Search scope','搜索范围'));
+  if(mode==='bank'&&hasFilters()){
+    for(const [key,label] of [['filtered',T('Keep filters','当前筛选')],['all',T('Search all','全库搜索')]]){
+      const b=btn('',label,()=>{searchArea=key;render();search.focus({preventScroll:true})});
+      b.setAttribute('aria-pressed',String((key==='all')===globalScope()));
+      area.append(b);
+    }
+  }
+  filters.append(dropdown(T('Session scope','场次范围'),[['',T('All sessions','全部场次')],...sessions.map(s=>[s.id,s.name])],scope,v=>{scope=v;tag='';reveal=false;scopePlayback(v);render()}));
   const tags=new Map();
   for(const c of all){
     const key=text(c.raw.tag);
@@ -898,14 +974,15 @@ function chrome(){
 function filters(){
   if(cat&&narrow&&!all.some(c=>c.cat===cat&&c.topic===narrow))narrow='';
   if(tag&&!all.some(c=>inScope(c.session)&&text(c.raw.tag)===tag))tag='';
-  const query=JSON.stringify([mode,scope,tag,cat,narrow,rating,search.value]);
+  const query=JSON.stringify([mode,scope,tag,cat,narrow,rating,searchArea,search.value]);
   if(lastQuery!==query){
     if(lastQuery&&resultView==='cards')resultView='';
-    hitPage=0;choices.scrollTop=0;lastQuery=query;
+    hitPage=0;showEmptyMultiple=false;choices.scrollTop=0;lastQuery=query;
   }
   terms=search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   pattern=terms.length?new RegExp(terms.map(x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).sort((a,b)=>b.length-a.length).join('|'),'giu'):null;
-  answers=all.filter(c=>inScope(c.session)&&(!tag||text(c.raw.tag)===tag)&&(!cat||cat===c.cat)&&(!narrow||narrow===c.topic)&&(!rating||rating===selfRating(c))&&
+  const global=searchAll();
+  answers=all.filter(c=>(global||inScope(c.session)&&(!tag||text(c.raw.tag)===tag)&&(!cat||cat===c.cat)&&(!narrow||narrow===c.topic)&&(!rating||rating===selfRating(c)))&&
     (!terms.length||has([c.q,c.a,c.topic,c.note,c.raw.tag,c.raw.group,c.session.name,c.session.date,c.cat,categoryAliases[c.cat],...categories[c.cat]].join(' '))));
   const map=new Map(),seen=new Set();
   for(const c of answers){
@@ -916,7 +993,7 @@ function filters(){
   related=[];hitCount=0;
   if(terms.length||mode==='bank'){
     for(const s of sessions){
-      if(!inScope(s))continue;
+      if(!global&&!inScope(s))continue;
       const context=(s.name+' '+s.date).toLowerCase(),remaining=terms.filter(t=>!context.includes(t));
       const lines=remaining.length?s.lines.filter(l=>{
         const value=l.body.toLowerCase();return remaining.every(t=>value.includes(t));
@@ -924,7 +1001,7 @@ function filters(){
       if(lines.length){related.push({s,lines,start:hitCount});hitCount+=lines.length}
     }
   }
-  matches=sessions.filter(s=>inScope(s)&&(seen.has(s)||(!tag&&!cat&&!narrow&&(!terms.length||has(s.name+' '+s.date+' '+s.summary)||related.some(x=>x.s===s)))));
+  matches=sessions.filter(s=>(global||inScope(s))&&(seen.has(s)||((global||!tag&&!cat&&!narrow)&&(!terms.length||has(s.name+' '+s.date+' '+s.summary)||related.some(x=>x.s===s)))));
   if(!matches.includes(selected))selected=matches[0];
   if(!answers.includes(quiz)){quiz=answers[0];reveal=false}
   if(!map.has(topic))topic=groups[0]?.topic??'';
@@ -948,6 +1025,12 @@ function directory(){
   const ttl=lineView()?T('Transcript lines','逐条转写'):mode==='topics'?subject():mode==='sessions'?archive():mode==='bank'?bank():T('Practice queue','复练列表');
   const heading=$('directoryTitle');heading.replaceChildren(ttl,el('span','quantity',String(total)));
   if(terms.length||cat||narrow||rating||scope||tag){const b=btn('',T('Reset','重置'),reset);b.id='reset';heading.append(b)}
+  const status=[questions(answers.length),T('Transcript lines','逐条转写')+' · '+hitCount,
+    meetings(lineView()?related.length:mode==='sessions'?matches.length:numSessions(answers))];
+  if(mode==='topics')status.unshift(ttl+' · '+total);
+  if(searchAll())status.unshift(T('Search all','全库搜索'));
+  const announcement=status.join(T(', ','，'));
+  if($('searchStatus').textContent!==announcement)$('searchStatus').textContent=announcement;
   const old=choices.scrollTop;
   choices.replaceChildren();
   if(mode==='topics')for(const g of groups){
@@ -960,7 +1043,7 @@ function directory(){
     const label=[matchingTag(c),c.session.name].filter(Boolean).join(' · ');
     row(c.q,label,c===quiz,()=>{
       quiz=c;reveal=false;panel(false);
-      if(mode==='bank'&&resultView==='multiple')expandedCards.add(c);
+      if(mode==='bank'&&resultView==='multiple')cardExpansion.set(c,true);
       render();
       if(resultView==='multiple')focusQuestion(c);
     });
@@ -1037,7 +1120,8 @@ function updateSession(s,c){
   pending=true;lastDownload='';
   closeEditor();refreshIndex();
   selected=s;rating=cat=narrow=search.value='';
-  scope=tag='';resultView=multiple?'multiple':'';
+  scope=tag='';quickOrigin=null;searchArea='auto';resultView=multiple?'multiple':'';
+  if(c&&multiple)cardExpansion.set(c,true);
   if(c&&mode==='topics'){
     topic=c.topic;
     if(!pair.includes(c)||pair.some(p=>p.topic!==topic))pair=[];
@@ -1100,7 +1184,7 @@ function openEditor(s,kind,c=null,initial=null){
     ask(T('Delete this card?','确认删除这张卡片？'),
       T('The original transcript will stay in the session. This removes the question and its review from this copy.','原始转写会保留。当前副本将移除这道题和相关复盘。'),
       T('Delete card','确认删除'),()=>{
-        saveCues(s);s.cards=s.cards.filter(row=>row!==c);drafts.delete(c);expandedCards.delete(c);updateSession(s,null);
+        saveCues(s);s.cards=s.cards.filter(row=>row!==c);drafts.delete(c);cardExpansion.delete(c);updateSession(s,null);
       });
   }));
   form.append(body,foot);
@@ -1204,9 +1288,26 @@ function strip(title){
 function intro(title,detail,control){
   page.append(el('div','titleRow',marked('h1','',title),control),detail);
 }
+// Keep native copy, bookmark and open-in-new-tab actions on local deep links.
+// A normal click stays in the current reader and preserves its playback state.
+function fragmentUrl(hash){
+  const url=new URL(location.href);
+  url.search=url.username=url.password='';url.hash=hash;
+  return url.href;
+}
+function routeLink(cls,label,hash,action,image){
+  const link=el('a',cls,image?icon(image):null,label);
+  link.href=fragmentUrl(hash);link.rel='noopener noreferrer';
+  link.onclick=e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;
+    e.preventDefault();action();
+  };
+  return link;
+}
 function jump(c){
   const s=c.session,play=!!s.media&&timedCard(c),label=cardPosition(c);
-  return named(btn('jump',label,()=>openRecord(s,c.t,play,cardLine(c)),play?'mic':'transcript'),
+  const hash='id='+s.id+'&t='+c.t+'&card='+s.cards.indexOf(c);
+  return named(routeLink('jump',label,hash,()=>openRecord(s,c.t,play,cardLine(c)),play?'mic':'transcript'),
     T(play?'Play from ':'Read transcript at ',play?'回听原声 ':'查看转写 ')+label);
 }
 function sourceName(c){
@@ -1226,7 +1327,7 @@ function response(c){
 }
 function sheet(c,byTopic){
   const ref=byTopic?sourceName(c):btn('topicTag',c.topic,()=>goTopic(c.topic));
-  const label=mode!=='bank'&&matchingTag(c);
+  const label=mode!=='bank'&&text(c.raw.tag);
   const d=el('article','sheet',el('div','keyline',ref,label?marked('span','cardTag',label):null,cardTools(c)),marked('h3','question',c.q),...response(c));
   if(!byTopic)d.append(el('div','caption',btn('readLink',rehearse(),()=>startPractice(c),'practice')));
   return d;
@@ -1261,7 +1362,13 @@ function compare(){
     }
   }
 }
+function reviewDirectory(){
+  const details=el('details','reviewDirectory',el('summary','',T('Session table','场次总览表')+' · '+meetings(matches.length)));
+  details.ontoggle=()=>{if(details.open&&!details.querySelector('.sourceTable'))sourceTable(matches,details)};
+  return details;
+}
 function sessionDetail(){
+  page.append(reviewDirectory());
   const s=selected,filtered=answers.filter(c=>c.session===s);
   const hits=related.find(x=>x.s===s)?.lines??[];
   intro(s.name,el('div','heroMeta',icon('clock'),date(s)+' · '+questions(s.cards.length)),btn('action',T('Transcript','查看转写'),()=>openRecord(s,hits[0]?.t??0,false,s.lines.indexOf(hits[0])),'transcript'));
@@ -1338,9 +1445,10 @@ function citeButton(link,label,cls='citation'){
   const ref=citation(link);
   if(!ref)return el('span','',label);
   const {s,t,line}=ref;
-  if(t==null)return btn(cls,label,()=>{reader.close();goSession(s)},'sessions');
+  if(t==null)return routeLink(cls,label,'id='+s.id,()=>{reader.close();goSession(s)},'sessions');
   const play=!!s.media&&(t>0||(line>=0?hasTime(s.lines[line]):s.timeline.length>0));
-  return btn(cls,label,()=>openRecord(s,t,play,line),play?'mic':'transcript');
+  const hash='id='+s.id+'&t='+t+(link.card!=null&&Number.isSafeInteger(+link.card)?'&card='+Number(link.card):'');
+  return routeLink(cls,label,hash,()=>openRecord(s,t,play,line),play?'mic':'transcript');
 }
 function decoded(str){
   // Decode text without handing any user input to the HTML parser.
@@ -1396,10 +1504,19 @@ function markdown(input){
       while(rows[i+1]?.includes('|'))body.append(tr(rows[++i],'td'));
       table.append(head,body);box.append(el('div','tableScroll',table));continue;
     }
+    if(/^>(?:\s|$)/.test(row)){
+      const quote=el('blockquote');
+      appendProse(quote,row.replace(/^>\s?/,''));
+      while(/^>(?:\s|$)/.test(rows[i+1]?.trim()??'')){
+        quote.append(el('br'));
+        appendProse(quote,rows[++i].trim().replace(/^>\s?/,''));
+      }
+      box.append(quote);continue;
+    }
     const header=row.match(/^(#{1,6})\s+(.*)/);
     if(header)box.append(appendProse(el(header[1].length<=2?'h3':'h4'),header[2]));
     else if(/^-{3,}$/.test(row))box.append(el('hr'));
-    else box.append(appendProse(el(row.startsWith('> ')?'blockquote':'p'),row.replace(/^> /,'')));
+    else box.append(appendProse(el('p'),row));
   }
   return box;
 }
@@ -1443,7 +1560,7 @@ function reviewButton(s){
 }
 const categoryIntro=key=>text(legacy.categoryDescriptions?.[key]).trim()||T(...categoryDescriptions[key]);
 function categoryDownload(){
-  let key=cat||quiz?.cat||Object.keys(categories)[0];
+  let key=(!searchAll()&&cat)||quiz?.cat||Object.keys(categories)[0];
   const rows=Object.keys(categories).map(k=>[k,trCategory(k)+' · '+all.filter(c=>c.cat===k).length]);
   const select=dropdown(T('Category to download','下载分类'),rows,key,v=>{key=v});
   function download(){
@@ -1451,8 +1568,9 @@ function categoryDownload(){
       .replace(/([\\*_[\]{}|#!~`])/g,'\\$1').replace(/\s+/g,' ').trim();
     const path=readerPath()+'#',out=['# '+trCategory(key),escape(categoryIntro(key))];
     const link=(title,route)=>'['+title+']('+path+route+')';
-    out.push([link(sections().home,'home'),link(T('Topic frequency','高频问题'),'report0'),
-      link(rehearse(),'practice')].join(' · '));
+    const hasList=legacy.catalog?.some(item=>item.name==='复练清单.md');
+    const practiceLink=hasList?'['+T('Practice checklist','复练清单')+'](./legacy-original/复练清单.md)':link(rehearse(),'practice');
+    out.push([link(sections().home,'home'),link(T('Topic frequency','高频问题'),'report0'),practiceLink].join(' · '));
     const chapters=new Map();
     for(const c of all.filter(item=>item.cat===key)){
       if(!chapters.has(c.topic))chapters.set(c.topic,[]);
@@ -1463,13 +1581,16 @@ function categoryDownload(){
       if(!/^[a-f0-9]{12}$/.test(s.id))return label;
       return link(label,'id='+s.id+'&t='+c.t+'&card='+s.cards.indexOf(c));
     }
-    if(chapters.size)out.push('## '+subject(),Array.from(chapters,([title,rows])=>
-      '- '+escape(title)+' · '+listen(rows[0])).join('\n'));
+    if(chapters.size)out.push('## '+subject(),[
+      T('| Topic | Cards | First example |','| 方向 | 问答 | 首条回听 |'),'|---|---:|---|',
+      ...Array.from(chapters,([title,rows])=>'| '+escape(title)+' | '+rows.length+' | '+listen(rows[0])+' |')
+    ].join('\n'));
     for(const [title,rows] of chapters){
       out.push('## '+escape(title));
       for(const c of rows){
         const review=link(T('Session review','单场复盘'),'review'+sessionCode(c.session));
         out.push('### '+escape(c.q),review+' · '+listen(c));
+        if(c.raw.tag)out.push('**'+T('Original tag','原始标签')+'** · '+escape(c.raw.tag));
         out.push('**'+T('Your answer','当时回答')+'**  \n'+escape(c.a));
         if(c.note)out.push('**'+T('Next time','复练建议')+'**  \n'+escape(c.note));
         if(c.raw.mastery)out.push('**'+T('Self-rating','掌握情况')+'** · '+ratings()[selfRating(c)]);
@@ -1489,22 +1610,33 @@ function resultTabs(compact=false){
   for(const [value,label] of options){
     const tab=btn('',label,()=>{
       if(mode!=='bank'){mode='bank';filters()}
-      resultView=value;panel(false);render();
+      resultView=value;showEmptyMultiple=value==='multiple'&&!answers.length;panel(false);render();
     });
     tab.setAttribute('aria-pressed',String(mode==='bank'&&current===value));tabs.append(tab);
   }
   if(!compact)tabs.append(el('span','matchCount',T('Matching sessions','匹配场次')+' · '+(showLines?related.length:numSessions(answers))));
   return tabs;
 }
+function bankCategories(){
+  const panel=el('section','bankCategories',el('h2','',T('Browse by category','分类总览')));
+  for(const key of Object.keys(categories)){
+    const n=all.filter(c=>c.cat===key).length;
+    const link=btn('outline',trCategory(key)+' · '+n,()=>openBank(key));
+    link.disabled=!n;panel.append(link);
+  }
+  return panel;
+}
 function bankResults(){
   const showLines=lineView();
   page.append(resultTabs());
-  const category=cat||(!showLines&&resultView!=='multiple'&&quiz?.cat);
+  if(!hasFilters()&&!terms.length&&!showLines&&resultView!=='multiple')page.append(bankCategories());
+  if(searchAll())page.append(el('p','heroMeta',T('Searching all interviews. Clear the search to restore your filters.','正在全库搜索，清空搜索后恢复原筛选。')));
+  const category=(!searchAll()&&cat)||(!showLines&&resultView!=='multiple'&&quiz?.cat);
   if(category){
     const description=categoryIntro(category);
     page.append(el('p','categoryDescription',el('strong','',trCategory(category)),' · ',description));
   }
-  if(showLines&&(cat||tag||rating||narrow))page.append(el('p','heroMeta',T('Transcript lines use the session and keywords only.','逐条转写只按场次和关键词筛选。')));
+  if(showLines&&!searchAll()&&(cat||tag||rating||narrow))page.append(el('p','heroMeta',T('Transcript lines use the session and keywords only.','逐条转写只按场次和关键词筛选。')));
   if(resultView==='multiple'&&quiz){questionList();return}
   if(!showLines&&quiz){questionDetail();return}
   if(!showLines||!hitCount){
@@ -1540,34 +1672,45 @@ function focusQuestion(c){
 }
 function questionList(){
   const list=el('div','single questionList');
-  for(const c of answers){
+  const change=[];
+  const controls=el('div','readControls',
+    btn('outline',T('Expand all','全部展开'),()=>change.forEach(setOpen=>setOpen(true))),
+    btn('outline',T('Collapse all','全部收起'),()=>change.forEach(setOpen=>setOpen(false))));
+  for(const [index,c] of answers.entries()){
     const meta=cardMeta(c);
-    meta.append(marked('span','',c.topic+' · '+c.session.name));
+    meta.append(marked('span','',c.topic+' · '+c.session.name),el('time','',cardPosition(c)));
     const summary=el('summary','',marked('span','question',c.q),meta);
     const item=el('details','sheet',summary);
     const populate=()=>{
       if(item.children.length>1)return;
       item.append(el('div','keyline',sourceName(c),cardTools(c)),...response(c),
         el('div','actions',btn('light',T('Practice question','复练这道题'),()=>startPractice(c),'practice'),
-          btn('readLink',T('Compare answers','同题对比'),()=>goTopic(c.topic),'compare')));
+          btn('readLink',T('Compare answers','同题对比'),()=>goTopic(c.topic),'compare'),reviewButton(c.session)));
     };
-    if(expandedCards.has(c)){item.open=true;populate()}
+    if(cardExpansion.get(c)??(index<pageSize)){item.open=true;populate()}
     item.ontoggle=()=>{
-      if(item.open){expandedCards.add(c);populate()}
-      else expandedCards.delete(c);
+      if(!item.isConnected)return;
+      cardExpansion.set(c,item.open);
+      if(item.open)populate();
     };
+    change.push(open=>{
+      item.open=open;cardExpansion.set(c,open);
+      if(open)populate();
+    });
     list.append(item);
   }
-  page.append(el('h1','',narrow||bank()),list,categoryDownload());
+  page.append(el('h1','',(!searchAll()&&narrow)||bank()),controls,list,categoryDownload());
 }
 function questionDetail(){
   const c=quiz,num=all.filter(item=>item.topic===c.topic).length;
   const meta=cardMeta(c);
   intro(c.topic,meta,btn('action',T('Practice question','复练这道题'),()=>startPractice(c),'practice'));
   const card=sheet(c,true);
-  page.append(el('div','single',card),el('div','sectionHead',
+  const session=c.session,review=reviewButton(session);
+  const label=review&&session.raw.legacyId==null?T('Session details','场次详情'):T('Session review','单场复盘');
+  page.append(el('div','single',card),el('div','sectionHead actions',
     btn('outline',T('Compare answers','同题对比')+' · '+num,()=>goTopic(c.topic),'compare'),
-    btn('readLink',T('Session review','单场复盘'),()=>goSession(c.session,search.value),'sessions')),categoryDownload());
+    btn('readLink',label,()=>goSession(session,search.value),'sessions'),review),categoryDownload());
 }
 const compareLabel=()=>T('Compare answers','同题对比');
 const runTime=x=>x>=3600?Math.floor(x/3600)+':'+fmt(x%3600):fmt(x);
@@ -1579,17 +1722,26 @@ function totals(){
   const durationName=measured.length===sessions.length?T('Total duration','总时长'):T('Known duration','已知时长');
   return el('div','totals',stat(archive(),sessions.length,'sessions'),stat(durationName,duration,'clock'),stat(T('Cards','题卡'),all.length,'bank'));
 }
+let compareLargest=!!legacy.categoryDescriptions;
 function coverage(){
   const board=el('section','coverage',el('div','sectionHead',el('h2','',T('Question mix','五类题目分布')),
     btn('readLink',T('All cards','全部题卡'),()=>openBank(),'enter')));
-  const bars=el('div','bars');
+  const bars=el('div','bars'),values=[];
   for(const k of Object.keys(categories)){
     const n=all.filter(c=>c.cat===k).length,fill=el('span','fill '+k);
-    fill.style.width=(all.length?n*100/all.length:0)+'%';
+    values.push({n,fill});
     const bar=btn('bar',trCategory(k),()=>openBank(k));
     bar.disabled=!n;bar.append(el('span','track',fill),el('strong','',String(n)));bars.append(bar);
   }
-  board.append(bars,el('small','help',T('Share of all cards by category. Counts don’t measure skill.','条形长度为各类题卡占比，题量不代表掌握程度。')));
+  const base=btn('scaleToggle','',()=>{compareLargest=!compareLargest;scale()});
+  function scale(){
+    const denominator=compareLargest?Math.max(...values.map(v=>v.n)):all.length;
+    for(const {n,fill} of values)fill.style.width=(denominator?n*100/denominator:0)+'%';
+    base.setAttribute('aria-pressed',String(compareLargest));
+    base.textContent=compareLargest?T('Relative to largest · Show shares','按最大类对比 · 切换为题量占比'):
+      T('Share of all cards · Compare to largest','按题量占比 · 切换为最大类对比');
+  }
+  scale();board.append(bars,base);
   if(topics.length)board.append(dropdown(T('Filter by topic','按知识点筛选'),
     [['',T('Browse by topic','按知识点筛选')+' · '+topics.length],...groups.map(g=>[g.topic,g.topic+' · '+g.cards.length])],
     '',v=>{if(v)openBank('',v)}));
@@ -1606,7 +1758,7 @@ function reportGrid(source,historical){
     const label=historical||!known?text(r.title):T(...reportTitles[key]);
     const b=btn('reportTile','',()=>readDocument(r,(historical?'original-':'analysis-')+(historical?i+1:key),historical));
     b.append(el('div','reportArt '+key,icon(reportIcons[key])),el('strong','',label),icon('enter','arrow'));
-    if(r.description&&mode==='reports')b.append(el('p','',text(r.description)));
+    if(r.description&&(mode==='reports'||historical))b.append(el('p','',text(r.description)));
     grid.append(b);
   }
   return grid;
@@ -1680,13 +1832,43 @@ function quickSearch(){
   const hint=T('Search cards and transcripts','搜索题卡和逐字稿');
   const input=named(el('input'),hint);
   input.type='search';input.maxLength=search.maxLength;input.autocomplete='off';input.spellcheck=false;
-  input.placeholder=phone.matches?T('Search interviews','搜索面试'):hint;
-  function submit(){
-    resetScope();search.value=input.value;rating=cat=narrow='';mode='bank';quiz=null;render();
-    if(!phone.matches)search.focus();
+  input.placeholder=phone.matches?T('Search interviews','搜索面试'):T('Search · separate keywords with spaces','搜索题卡和逐字稿，关键词用空格分隔');
+  input.setAttribute('aria-describedby','searchHint');
+  input.title=hint+' · '+$('searchHint').textContent;
+  function submit(live=false){
+    if(!input.isConnected||!input.value.trim())return;
+    const {selectionStart,selectionEnd,selectionDirection}=input;
+    resetScope();quickOrigin={mode,top:paper.scrollTop};
+    search.value=input.value;rating=cat=narrow='';mode='bank';quiz=null;render();
+    if(live&&phone.matches)panel(true);
+    if(live||!phone.matches){
+      search.focus({preventScroll:true});
+      search.setSelectionRange(selectionStart,selectionEnd,selectionDirection);
+    }
   }
+  onSearchInput(input,()=>submit(true));
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)submit()};
-  box.append(input,named(btn('','',submit,'right'),T('Search','搜索')));return box;
+  box.append(input,named(btn('','',()=>submit(),'right'),T('Search','搜索')));return box;
+}
+function onSearchInput(input,update){
+  input.oncompositionstart=()=>clearTimeout(debounce);
+  input.oncompositionend=input.oninput=e=>{
+    clearTimeout(debounce);
+    if(!e.isComposing)debounce=setTimeout(update,140);
+  };
+}
+function updateSearch(){
+  reveal=false;
+  if(!search.value.trim()){
+    searchArea='auto';
+    if(quickOrigin){
+      const {mode:source,top}=quickOrigin;
+      search.value='';chooseMode(source);paper.scrollTop=top;
+      page.querySelector('.quickSearch input')?.focus({preventScroll:true});
+      return;
+    }
+  }
+  render();
 }
 function ratingOverview(){
   const names=ratings();
@@ -1707,11 +1889,17 @@ function home(){
   page.append(el('div','sectionHead',el('h2','',T('All interviews','全部面试')),
     btn('readLink',T('Session reviews','单场复盘'),()=>chooseMode('sessions'),'sessions')));
   sourceTable(sessions);
+  page.append(el('div','quickLinks',
+    resource('#bank',T('Open search and playback in a new tab','新标签页检索与回听')),
+    resource('复练清单.md',T('Practice list','复练清单')),resource('分类题库.md',T('Questions by tag','按标签查题'))));
 }
 function resource(url,label,save=false){
   const a=el('a','readLink',icon(save?'download':'enter'),label);
-  a.href=url;a.rel='noopener noreferrer';
-  if(save)a.download='';else a.target='_blank';
+  a.href=url.startsWith('#')?fragmentUrl(url):url;a.rel='noopener noreferrer';
+  if(save)a.download='';
+  // Some browsers open a local file instead of downloading it. Keep the archive open.
+  if(!save||a.protocol==='file:')a.target='_blank';
+  if(save&&a.protocol==='file:')a.title=T('If the file opens, right-click this link and choose Save link as','若直接打开文件，请右键选择“链接另存为”');
   return a;
 }
 function fileSize(bytes){
@@ -1725,7 +1913,15 @@ function fileTools(s){
   if(mode==='videos'){
     if(s.video)tools.append(resource(s.video,T('Open original','打开原录屏')));
   }else if(mode==='audio'){
-    if(s.media)tools.append(play,resource(s.media,T('Download','下载'),true));
+    if(s.media){
+      const audio=named(el('audio'),s.name);
+      audio.controls=true;audio.preload='none';audio.src=s.media;
+      audio.onplay=()=>{
+        if(audio.paused||!audio.isConnected)return;
+        pauseRows(audio);release();
+      };
+      tools.append(audio,play,resource(s.media,T('Open audio','打开音频')),resource(s.media,T('Download','下载'),true));
+    }
   }else if(mode==='transcripts'){
     tools.append(transcript);
     const urls=[...new Set([s.transcript,s.plain].filter(Boolean))];
@@ -1744,7 +1940,7 @@ function fileTools(s){
   if(!tools.childNodes.length)tools.append(el('small','help',T('Unavailable','未关联文件')));
   return tools;
 }
-function sourceTable(list){
+function sourceTable(list,container=page){
   const table=el('div','sourceTable');
   const title=T('Source size','原件大小');
   const header=el('div','sourceRow headers',el('span','',T('Interview','面试场次')),el('span','',T('Date','日期')),
@@ -1757,7 +1953,7 @@ function sourceTable(list){
     table.append(entry);
   }
   if(!list.length)table.append(el('p','empty',T('No interviews in this archive.','知识库暂无场次。')));
-  page.append(table);
+  container.append(table);
 }
 function sources(){
   const section=sections()[mode];
@@ -1780,6 +1976,14 @@ function manage(){
     '在终端运行。将 INPUT 换成输入目录，NEW 换成新的输出目录。如果没有上次的知识库或修改文件，可分别省略 --reuse PRIOR 和 --edits JSON。');
   const note=old?T(' OLD is the original archive. Omit --add INPUT if you have no new interviews.','OLD 是旧档案，没有新面试时可省略 --add INPUT。'):'';
   grid.append(section(T('Add interviews','添加面试'),instructions+note,el('pre','',commands.join('\n'))));
+  const files=el('div','actions');
+  for(const [name,label] of [['我的面试档案.md',T('Archive','我的面试档案')],['面试知识库.md',T('Session index','面试知识库')],
+    ['分类题库.md',T('Cards by tag','分类题库')],['复练清单.md',T('Practice list','复练清单')],['场次清单.csv',T('Session list','场次清单')]]){
+    files.append(resource(name,label+name.slice(name.lastIndexOf('.'))));
+  }
+  grid.append(section(T('Current indexes','本次生成的索引'),
+    T('These files update when you rebuild. Open local video shortcuts in 01-sources/recordings/.',
+      '重建时更新。已关联录屏的本机快捷方式位于 01-sources/recordings/。'),files));
   if(old)grid.append(section(T('Original files','历史原件'),T('Imported files are preserved in legacy-original/.','已导入的历史文件保存在 legacy-original/。'),el('strong','',count(secs(legacy.files),'file','份原件'))));
   if(old&&legacy.catalog?.length){
     const list=el('div','actions');
@@ -1825,8 +2029,19 @@ function draw(top=true){
   }
   if(top)paper.scrollTop=0;
 }
+let paintedVisit;
 function render(top=true){
+  // On popstate the browser already points to the destination, but the DOM
+  // still belongs to the previous visit. Keep its two scroll offsets in memory.
+  const previous=queries.get(paintedVisit);
+  if(previous){previous.top=paper.scrollTop;previous.scroll=choices.scrollTop}
   clearTimeout(debounce);filters();chrome();if(!wide())directory();draw(top);recordLocation();
+  paintedVisit=history.state?.visit;
+  if(restoring&&mode==='bank'&&paintedVisit){
+    const saved=queries.get(paintedVisit);
+    if(saved){paper.scrollTop=saved.top||0;choices.scrollTop=saved.scroll||0}
+    else queries.set(paintedVisit,{query:search.value,area:searchArea,origin:quickOrigin});
+  }
 }
 function lineRow(seg,fn,index){
   return elButton(fn,el('time','',seg.t||seg.end?fmt(seg.t):lineLabel(index)),marked('span','',seg.body));
@@ -1845,19 +2060,41 @@ function elButton(fn,...parts){
 }
 const drawer=$('drawer'),transport=$('transport'),lines=$('lines');
 const listenBar=$('listenBar');
-let player=null,playRate=1;
+let player=null,playRate=1,keepPlaying=false;
+lines.addEventListener('touchmove',()=>player?.stopFollowing(),{passive:true});
+function pauseRows(except){
+  for(const row of document.querySelectorAll('.sourceRow audio'))if(row!==except&&!row.paused)row.pause();
+}
+function scopePlayback(id){
+  const s=byId.get(id);
+  if(!s||s===player?.s||(keepPlaying&&player))return;
+  if(!s.media){release();return}
+  openRecord(s,0,false,-1,true);
+}
+function playOption(label,checked,change){
+  const input=el('input');
+  input.type='checkbox';input.checked=checked;
+  input.onchange=()=>change(input.checked);
+  return el('label','playOption',input,label);
+}
+function keepOption(){
+  return playOption(T('Keep playing across sessions','切场续播'),keepPlaying,value=>{
+    keepPlaying=value;
+    for(const box of document.querySelectorAll('#clipTools input,#listenBar input'))box.checked=value;
+  });
+}
 function showListenBar(){
-  if(!player||drawer.open||player.audio.ended){listenBar.hidden=true;return}
+  if(!player||player.quiet||drawer.open||player.audio.ended){listenBar.hidden=true;return}
   const {audio,s,start}=player,position=el('time','',fmt(audio.currentTime));
   const play=btn('',audio.paused?T('Play','播放'):T('Pause','暂停'),()=>{
     if(audio.paused)start();else audio.pause();
   });
   const back=btn('',T('Return to audio','返回播放'),()=>{
-    if(drawer.lang!==lang){openRecord(s,audio.currentTime,!audio.paused,-1,true);return}
+    if(drawer.lang!==lang){openRecord(s,audio.currentTime,false);return}
     listenBar.hidden=true;drawer.showModal();
     lines.querySelector('[aria-current]')?.scrollIntoView({block:'center'});
   });
-  listenBar.replaceChildren(el('strong','',s.name),position,play,back,btn('stop',T('Stop','停止播放'),release));
+  listenBar.replaceChildren(el('strong','',s.name),position,keepOption(),play,back,btn('stop',T('Stop','停止播放'),release));
   listenBar.hidden=false;
 }
 function release(){
@@ -1880,8 +2117,15 @@ function buildTimeline(s,duration,seek){
     const bar=el('i');bar.style.height=100*value/peak+'%';bars.append(bar);
   }
   const range=named(el('input'),label);
-  range.type='range';range.min=0;range.max=duration;range.step='any';
+  let position=0;
+  range.type='range';range.min=0;range.max=duration;range.step='0.1';
   range.oninput=()=>seek(+range.value,false);
+  // A paused recording can be between ticks. Step from its real time, not a rounded thumb value.
+  range.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight'].includes(e.key)||e.altKey||e.metaKey||e.ctrlKey)return;
+    e.preventDefault();
+    seek(Math.max(0,Math.min(duration,position+(e.key==='ArrowRight'?0.1:-0.1))),false);
+  };
   track.append(bars,range,head);
   const pins=[];
   for(const c of s.cards){
@@ -1900,12 +2144,25 @@ function buildTimeline(s,duration,seek){
   }
   box.append(track,caption);
   function update(pos){
-    range.value=pos;range.setAttribute('aria-valuetext',fmt(pos));head.style.left=Math.min(100,100*pos/duration)+'%';
+    position=pos;
+    const rounded=Math.round(pos*10)/10;
+    range.value=pos;range.setAttribute('aria-valuetext',fmt(rounded)+'.'+rounded.toFixed(1).slice(-1));
+    head.style.left=Math.min(100,100*pos/duration)+'%';
   }
   return {box,update};
 }
-function openRecord(s,t,autoplay,target=-1,resuming=false){
-  release();const media=s.media;
+function openRecord(s,t,autoplay,target=-1,preload=false){
+  const media=s.media,reuse=player?.s===s&&!autoplay;
+  const quiet=preload&&listenBar.hidden;
+  const audio=reuse?player.audio:el('audio');
+  pauseRows();
+  if(reuse){
+    // Keep the playing element mounted while rebuilding the transcript and its controls.
+    listenBar.hidden=true;
+    for(const node of [...transport.children])if(node!==audio)node.remove();
+  }else{
+    release();transport.replaceChildren();
+  }
   drawer.lang=lang;
   const h=el('h2','',s.name);h.id='record';
   const close=named(btn('square','',()=>drawer.close(),'close'),T('Close','关闭'));
@@ -1914,7 +2171,7 @@ function openRecord(s,t,autoplay,target=-1,resuming=false){
     drawer.close();reader.close();goSession(s);openEditor(s,'card',null,line);
   },'add');
   $('drawerTitle').replaceChildren(el('div','',el('small','',T('Transcript','转写原文')+' · '+date(s)),h,s.lines.length?add:null),close);
-  transport.replaceChildren();lines.replaceChildren();
+  lines.replaceChildren();
   lines.setAttribute('aria-label',T('Transcript','转写原文'));
   const frag=document.createDocumentFragment();
   const rows=s.lines.map((x,i)=>{
@@ -1923,18 +2180,23 @@ function openRecord(s,t,autoplay,target=-1,resuming=false){
   if(!rows.length)frag.append(el('p','empty',T('No transcript for this session.','本场暂无转写。')));
   lines.append(frag);
   let active=-1,waiting=null,follow=true,timeline=null,position=t;
-  const audio=el('audio');
+  const clip=resource('',T('Current clip','当前片段'));
+  clip.title=T('Open in a new tab to bookmark, or copy the link','新标签页打开后可收藏，也可复制链接');
   function showTimeline(duration,pos){
     if(!Number.isFinite(duration)||!duration||(!s.timeline.length&&!s.cards.some(timedCard)))return;
     timeline?.box.remove();timeline=buildTimeline(s,duration,seek);
     transport.prepend(timeline.box);timeline.update(pos);
   }
-  const resume=btn('',T('Follow audio','跟随播放'),()=>{follow=true;resume.hidden=true;highlight(audio.currentTime,true)});
-  resume.id='resume';resume.hidden=true;
+  const resume=playOption(T('Follow audio','跟随播放'),true,value=>{
+    follow=value;
+    if(follow)highlight(waiting??audio.currentTime,true);
+  });
+  resume.id='resume';resume.hidden=!s.timeline.length;
   function highlight(pos,force=false,index=-1){
     position=pos;
+    clip.href=fragmentUrl(new URLSearchParams({id:s.id,t:String(Math.round(pos*1000)/1000)}));
     timeline?.update(pos);
-    if(!listenBar.hidden)listenBar.querySelector('time').textContent=fmt(pos);
+    if(!listenBar.hidden&&player?.audio===audio)listenBar.querySelector('time').textContent=fmt(pos);
     if(!s.lines.length)return;
     let i=index;
     if(i<0){
@@ -1942,12 +2204,22 @@ function openRecord(s,t,autoplay,target=-1,resuming=false){
       if(!cues.length)return;
       let lo=0,hi=cues.length;
       while(lo<hi){const m=(lo+hi)>>1;if(cues[m].t<=pos+.02)lo=m+1;else hi=m}
-      const last=cues[Math.max(0,lo-1)],next=cues[lo];
-      i=next&&pos>=last.end&&next.t-pos<pos-last.end?next.index:last.index;
-      if(hasTime(s.lines[active])&&s.lines[active].t===s.lines[i].t)i=active;
+      // Keep an explicitly selected duplicate while it still covers this instant.
+      // An earlier, longer cue can also outlast a later overlapping one.
+      const covers=cue=>cue.end<=cue.t||pos<cue.end;
+      for(let j=lo-1;j>=0;j--){
+        const cue=cues[j];
+        if(cue.end<=cue.t&&j<lo-1)continue;
+        if(!covers(cue))continue;
+        const previous=s.lines[active];
+        i=previous?.t===cue.t&&hasTime(previous)&&covers(previous)?active:cue.index;
+        break;
+      }
     }
+    add.disabled=i<0;
     if(active===i&&!force)return;
     rows[active]?.removeAttribute('aria-current');active=i;
+    if(i<0)return;
     const row=rows[i];row.setAttribute('aria-current','true');
     if(!follow&&!force)return;
     const offset=row.getBoundingClientRect().top-lines.getBoundingClientRect().top;
@@ -1955,7 +2227,7 @@ function openRecord(s,t,autoplay,target=-1,resuming=false){
   }
   function seek(pos,play,index=-1){
     if(player?.audio===audio){
-      if(audio.readyState>=1){waiting=null;audio.currentTime=Math.min(pos,audio.duration||pos)}
+      if(audio.readyState>=1){waiting=null;pos=Math.min(pos,audio.duration||pos);audio.currentTime=pos}
       else waiting=pos;
       if(play)start();
     }else if(media&&play){
@@ -1989,14 +2261,19 @@ function openRecord(s,t,autoplay,target=-1,resuming=false){
   }
   const help=el('div','',T('Text only. Select a line to mark a passage.','本场只有文字，点击一行即可标记片段。'));
   if(media){
-    player={audio,s,start,started:resuming};audio.controls=true;audio.preload='metadata';audio.src=media;
-    audio.defaultPlaybackRate=audio.playbackRate=playRate;
+    player={audio,s,start,stopFollowing,quiet,started:reuse&&player.started};
+    if(!reuse){
+      audio.controls=true;audio.preload='metadata';audio.src=media;
+      audio.defaultPlaybackRate=audio.playbackRate=playRate;
+      transport.append(audio);
+    }
     const speed=dropdown(T('Speed','倍速'),[.75,1,1.25,1.5,1.75,2].map(x=>[String(x),x+'×']),String(playRate),v=>audio.playbackRate=playRate=+v);
     audio.onratechange=()=>{
       if(player?.audio===audio){playRate=audio.playbackRate;speed.querySelector('select').value=String(playRate)}
     };
     const tools=el('div','',el('div','inline',btn('light','−10s',()=>seek(Math.max(0,(waiting??audio.currentTime)-10),false)),btn('light','+10s',()=>seek((waiting??audio.currentTime)+10,false)),speed),resume);
-    tools.id='drawerTools';transport.append(audio,tools);
+    const links=el('div','',resource(media,T('Open audio','打开音频')),clip,keepOption());
+    links.id='clipTools';tools.id='drawerTools';transport.append(tools,links);
     audio.onloadedmetadata=()=>{
       if(audio!==player?.audio)return;
       showTimeline(audio.duration,waiting??audio.currentTime);
@@ -2004,21 +2281,30 @@ function openRecord(s,t,autoplay,target=-1,resuming=false){
     };
     audio.onpause=audio.onplay=audio.onended=event=>{
       if(audio!==player?.audio)return;
-      if(event.type==='play')player.started=true;
+      if(event.type==='play'){pauseRows();player.started=true;player.quiet=false}
+      if(event.type==='pause'&&waiting===null)highlight(audio.currentTime);
       if(!drawer.open)showListenBar();
     };
     audio.ontimeupdate=()=>{if(audio===player?.audio&&waiting===null&&!audio.paused)highlight(audio.currentTime)};
     audio.onseeked=()=>{if(audio===player?.audio&&waiting===null)highlight(audio.currentTime)};
     audio.onerror=unavailable;
   }else transport.append(help);
-  showTimeline(s.duration,t);
-  function stopFollowing(){if(player?.audio===audio&&s.timeline.length){follow=false;resume.hidden=false}}
-  lines.onwheel=lines.ontouchmove=stopFollowing;
+  showTimeline(audio.duration||s.duration,t);
+  function stopFollowing(){
+    if(player?.audio===audio&&s.timeline.length){follow=false;resume.querySelector('input').checked=false}
+  }
+  lines.onwheel=stopFollowing;
   lines.onkeydown=e=>{if(['PageUp','PageDown','Home','End','ArrowUp','ArrowDown'].includes(e.key))stopFollowing()};
   lines.onpointerdown=e=>{if(e.target===lines&&e.offsetX>=lines.clientWidth)stopFollowing()};
+  if(preload){highlight(t,true);showListenBar();return}
   if(!drawer.open)drawer.showModal();
   close.focus();lines.scrollTop=0;
-  if(target>=0&&!hasTime(s.lines[target]))highlight(t,true,target);
+  if(reuse&&!audio.paused){
+    highlight(audio.currentTime,true);
+    if(rows[target]&&active!==target){
+      stopFollowing();rows[target].scrollIntoView({block:'center'});
+    }
+  }else if(target>=0&&!hasTime(s.lines[target]))highlight(t,true,target);
   else seek(t,autoplay,target);
 }
 drawer.onclose=()=>{
@@ -2067,12 +2353,13 @@ function recordLocation(doc=''){
     sections()[mode]+(!wide()&&cat?' · '+trCategory(cat):'');
   document.title=label+' · Interview Atlas';
   if(restoring)return;
+  const state={query:search.value,origin:quickOrigin,area:searchArea};
   const same=location.hash==='#'+key||(!location.hash&&key==='home');
-  if(same&&history.state?.visit)queries.set(history.state.visit,search.value);
+  if(same&&history.state?.visit)queries.set(history.state.visit,state);
   if(same)return;
   try{
     history.pushState({visit:++visit},'','#'+key);
-    queries.set(visit,search.value);
+    queries.set(visit,state);
   }catch{location.hash=key}
 }
 function restoreLocation(){
@@ -2092,7 +2379,8 @@ function legacyRoute(key){
   const bankKey=route.match(/^bank([KPASH])(?:\/([\w-]+))?$/);
   if(bankKey||Object.hasOwn(routes,route)){
     resetScope();mode=bankKey?'bank':routes[route];
-    search.value=restoring?queries.get(history.state?.visit)??'':'';
+    const saved=restoring?queries.get(history.state?.visit):null;
+    search.value=saved?.query??'';quickOrigin=saved?.origin??null;searchArea=saved?.area??'auto';
     reveal=false;pair=[];topic=cat=narrow=rating='';quiz=null;
     if(!wide()){
       const index=k=>/^\d+$/.test(params.get(k))?Number(params.get(k)):-1;
@@ -2131,7 +2419,8 @@ function legacyRoute(key){
 }
 function refControl(key,label){
   const r=legacy.refs?.[key];
-  if(r?.route)return btn('citation',label,()=>{reader.close();legacyRoute(r.route)},'enter');
+  if(r?.route&&/^[\w/-]+$/.test(r.route))
+    return routeLink('citation',label,r.route,()=>{reader.close();legacyRoute(r.route)},'enter');
   if(r?.video){
     const s=byId.get(r.video);
     if(s?.video)return resource(s.video,label);
@@ -2164,19 +2453,28 @@ function deep(){
   if(!session)return false;
   goSession(session);
   const c=params.has('card')?session.cards[params.get('card')]:null;
-  if(c&&Number.isFinite(c.t)&&c.session===session)openRecord(session,c.t,false,cardLine(c));
+  // Following an explicit bookmark should seek silently even if this audio
+  // was already playing. Merely expanding the transcript still keeps playing.
+  if(player?.s===session&&(params.has('t')||c))player.audio.pause();
+  // A downloaded Markdown file may refer to an edited or reordered copy.
+  // Use the index to disambiguate equal timestamps only when the time agrees.
+  if(c&&Number.isFinite(c.t)&&c.session===session&&(!params.has('t')||c.t===secs(params.get('t')))){
+    openRecord(session,c.t,false,cardLine(c));
+  }
   else if(params.has('t')){
     const t=secs(params.get('t'));
     openRecord(session,t,false,session.lines.findIndex(l=>l.t===t));
   }
   return true;
 }
+// Deliberately changing a filter during a global search applies it immediately.
+$('filters').addEventListener('change',()=>{if(globalScope())searchArea=terms.length?'filtered':'auto'},true);
 $('search').before(icon('search'));
 $('clear').append(icon('close'));
-$('clear').onclick=()=>{search.value='';render();search.focus()};
+$('clear').onclick=()=>{search.value='';updateSearch();if(!wide())search.focus()};
 $('smallClose').append(icon('close'));$('smallClose').onclick=()=>panel(false);
-search.addEventListener('input',()=>{clearTimeout(debounce);debounce=setTimeout(()=>{reveal=false;render()},140)});
-search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){render();panel(false)}};
+onSearchInput(search,updateSearch);
+search.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){updateSearch();panel(false)}};
 reader.addEventListener('close',()=>{if(documentRoute&&!reader.open)recordLocation()});
 window.addEventListener('hashchange',restoreLocation);
 restoreLocation();

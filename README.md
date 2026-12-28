@@ -24,13 +24,13 @@ Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html`. The overview hig
 
 The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Switch the interface between English and 简体中文. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
 
-## Review a round in 0.4.1
+## Review a round in 0.4.2
 
 - **Find the exact moment.** Filter the question bank by session or original tag. Switch between matching cards and transcript lines, then jump to the audio. The density strip shows where speech was transcribed and marks each question. Minimize playback to keep listening while you browse.
 - **Rehearse each answer.** Open a session review for the original exchange, an outline, a suggested rewrite and a follow-up for every extracted card. Brackets mark details to supply or verify. Return from practice to your filtered list.
 - **Keep a review journal.** Open the five-panel **Review board** to annotate passages, leave comments and copy a summary. Export private notes JSON separately from card edits before changing browsers or rebuilding.
 
-Use **Read multiple** to compare several answers at once. **Read transcript** and **View context** open the original words silently. Bookmark a category, topic, review or report to return later. Keep downloaded Markdown beside the reader for working links. The review board can print all five panels without private comments.
+Search from the home page or open search and playback in a new tab. Choose **Read multiple** to scan answers side by side with their sources. Use **Current clip** to bookmark a timestamp. Keep downloaded Markdown beside the reader for working links. The five panels are readable with JavaScript off. Normal printing hides private notes. **Print with annotations** includes only attached marks for that print job.
 
 ## Import a legacy archive
 

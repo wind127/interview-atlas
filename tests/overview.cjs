@@ -142,10 +142,11 @@ async function check() {
     panels[1].legacyKeys = ["B|table|Removed", "B|p|Quote B"];
     panels[2].legacyKeys = ["C|p|Different passage"];
     panels[3].legacyKeys = panels[4].legacyKeys = ["ambiguous"];
-    const html = fs.readFileSync(file("out/index.html"), "utf8").replace(
+    const fixture = (panels,source) => fs.readFileSync(file("out/index.html"), "utf8").replace(
       /(<script type="application\/json" id="atlas">)(.*?)(<\/script>)/s,
       (_, before, json, after) => before + JSON.stringify({...JSON.parse(json),
-        legacy:{overview:{panels,source:"Saved source"}}}).replace(/</g, "\\u003c") + after);
+        legacy:{overview:{panels,source}}}).replace(/</g, "\\u003c") + after);
+    const html = fixture(panels,"Saved source");
     fs.writeFileSync(file("original.html"), html);
     await open("original.html");
     assert.equal(await notes.count(), 0);
@@ -165,6 +166,10 @@ async function check() {
         {key:"ambiguous",kind:"concern",note:"Unclear"}]};
     await upload(mixed);
     assert.match(await page.locator("#confirm .confirmText").innerText(), /5 unmatched/);
+    assert.match(await page.locator("#confirm .confirmText").innerText(), /no archive ID.*Panel A.*Comment A/);
+    await click("Cancel","#confirm");
+    assert.equal(await notes.count(), 0);
+    await upload(mixed);
     await click("Import", "#confirm");
     const unmatched = page.locator(".ovUnmatched .ovNote");
     assert.equal(await unmatched.count(), 5);
@@ -224,6 +229,9 @@ async function check() {
     const paragraph = bodyE.locator(".prose p");
     await paragraph.click({position:{x:10,y:10}});
     await page.fill("#editor textarea","Inline note");
+    assert.equal(await page.inputValue("#editor select"), "");
+    assert(await page.locator("#editor .action").isDisabled());
+    await page.selectOption("#editor select","suggestion");
     await submit();
     assert.match(await bodyE.locator(".ovInline").innerText(),/Suggestion.*Inline note/);
     await paragraph.click({position:{x:10,y:10}});
@@ -268,11 +276,140 @@ async function check() {
       await click("Import","#confirm");
       assert.deepEqual((await exportNotes()).unmatched,[...relinked.unmatched,alternate]);
     }
+    // The original source stays intact. Only the sibling-of-index version
+    // redirects relative documents to the preserved legacy tree.
+    const raw = "[File](./notes/report.md#page)\n[Listen](面试检索与回听.html#t=1)\n[Here](#here)";
+    const long = panels.map(p=>({...p}));
+    long[2].text = Array.from({length:180},(_,i)=>"Line "+i).join("\n\n")+
+      "\n\n- A list item\n\n| Name | Count |\n| --- | --- |\n| Test | 10 |";
+    const sample = fixture(long,raw);
+    fs.writeFileSync(file("long.html"),sample);
+    await page.setViewportSize({width:1460,height:850});
+    const openTest = async filename => {
+      await open(filename);
+      await page.click("#translate");
+    };
+    const downloadMarkdown = async () => {
+      const [download] = await Promise.all([page.waitForEvent("download"), click("Download Markdown","#reader")]);
+      return fs.readFileSync(await download.path(), "utf8");
+    };
+    await openTest("long.html");
+    assert.equal(await page.locator(".ov").getAttribute("data-scheme"),"light");
+    assert.match(await page.locator(".ov .prose").evaluate(e=>getComputedStyle(e).fontFamily),/Palatino/);
+    await page.emulateMedia({colorScheme:"dark"});
+    for(const theme of ["blueprint","shadcn","paper"]){
+      await page.getByLabel("Theme",{exact:true}).selectOption(theme);
+      for(const scheme of ["auto","dark","light"]){
+        await page.getByLabel("Appearance",{exact:true}).selectOption(scheme);
+        assert.equal(await page.locator(".ov").getAttribute("data-theme"),theme);
+        assert.equal(await page.locator(".ov").evaluate(e=>getComputedStyle(e).colorScheme),scheme==="light"?"light":"dark");
+      }
+    }
+    await page.emulateMedia({colorScheme:"light"});
+    await click("Copy source");
+    assert.equal(await downloadMarkdown(),raw);
+    await page.selectOption("#reader select","alternate");
+    assert.equal(await downloadMarkdown(),raw.replace("./notes/","legacy-original/notes/"));
+    await page.keyboard.press("Escape");
+    await click("Annotate");
+    await reloadBoard();
+    await page.click("#translate");
+    assert.equal(await page.locator(".ovMode").getAttribute("aria-pressed"),"false");
+    assert.equal(await page.locator(".ovMark:visible").count(),0);
+    await page.locator(".ov .prose p").first().click();
+    assert(!await page.locator("#editor").isVisible());
+    await click("Annotate");
+    await page.locator(".ovTabs button").nth(2).click();
+    assert(await page.locator(".ovBody").evaluate(e=>e.scrollHeight<=e.clientHeight+1));
+    await click("All panels");
+    const third = page.locator(".ovBody").nth(2);
+    const listMark = third.locator("li .ovMark");
+    const atAnchor = () => listMark.evaluate(e=>({
+      y:e.getBoundingClientRect().top,
+      scroll:document.querySelector("#paper").scrollTop,
+      sticky:Math.abs(document.querySelector(".ovBar").getBoundingClientRect().top-
+        document.querySelector("#paper").getBoundingClientRect().top)<1
+    }));
+    const checkLayout = async () => {
+      assert(await page.locator(".ovBody,.ovAside").evaluateAll(items=>items.every(e=>e.scrollHeight<=e.clientHeight+1)));
+      assert(await page.locator("#paper").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    };
+    await checkLayout();
+    for(const width of [320,390,760]){
+      await page.setViewportSize({width,height:720});
+      await checkLayout();
+      assert.equal(await page.locator(".ovBody").evaluateAll(items=>new Set(items.map(e=>e.offsetLeft)).size),1);
+    }
+    await page.setViewportSize({width:1460,height:850});
+    assert(await third.evaluate(e=>e.offsetWidth===e.parentElement.clientWidth));
+    for(let i=0;i<2;i++){
+      await listMark.evaluate(e=>e.scrollIntoView({block:"center"}));
+      const before=await atAnchor();
+      assert(before.scroll>3000 && before.sticky);
+      await listMark.click();
+      assert(await page.locator("#editor .action").isDisabled());
+      await page.selectOption("#editor select","suggestion");
+      await submit();
+      const after=await atAnchor();
+      assert(Math.abs(after.y-before.y)<=1 && after.sticky);
+      assert(await listMark.evaluate(e=>document.activeElement===e));
+    }
+    await third.getByRole("button",{name:"Add comment"}).click();
+    await page.fill("#editor textarea","First\nSecond");
+    await submit();
+    const duplicates = await exportNotes();
+    assert.equal(duplicates.notes.length,3);
+    assert.equal(new Set(duplicates.notes.map(n=>n.id)).size,3);
+    assert.equal(await third.locator("li .ovInline button").count(),2);
+    assert.equal(await third.locator(".ovNote").count(),3);
+    const oldNative={...duplicates,notes:duplicates.notes.map(({id,...fields})=>fields)};
+    delete oldNative.marking;
+    for(const [i,order] of [[duplicates,oldNative],[oldNative,duplicates]].entries()){
+      const name="twins-"+i+".html";
+      fs.writeFileSync(file(name),sample);
+      await openTest(name);
+      for(const [j,payload] of [...order,...order].entries()){
+        await upload(payload);
+        assert.match(await page.locator("#confirm .confirmText").innerText(),j===0?/Add 3 /:/Add 0 /);
+        await click("Import","#confirm");
+        assert.deepEqual((await exportNotes()).notes.map(({id,...fields})=>fields),oldNative.notes);
+        if(i===0)assert.deepEqual((await exportNotes()).notes,duplicates.notes);
+      }
+      await upload({...duplicates,archiveIds:"unrelated"});
+      await page.locator(".ovStatus").getByText("Invalid",{exact:false}).waitFor();
+      assert.equal((await exportNotes()).notes.length,3);
+    }
+    await click("All panels");
+    await third.locator(".tableScroll").click();
+    await page.selectOption("#editor select","concern");
+    await page.fill("#editor textarea","Check this\nCheck that");
+    await submit();
+    await click("Review all notes · 4");
+    await page.selectOption("#reader select","alternate");
+    const classic = await page.inputValue("#reader textarea");
+    assert.match(classic,/## Comments\n- \*\*C · Panel C\*\*\n  > First\n  > Second\n\n## Annotations/);
+    assert.match(classic,/\*\*C · Concern\*\*.*\n  > Check this\n  > Check that/);
+    assert.equal(await downloadMarkdown(),classic);
+    await page.keyboard.press("Escape");
+    await page.emulateMedia({media:"print"});
+    const printed = await page.locator(".ovBar").getByText("Print with annotations",{exact:true}).evaluate(button=>{
+      let during;
+      const print=window.print;
+      window.print=()=>{during=document.body.innerText};
+      try{button.click()}finally{window.print=print}
+      return {during,after:document.body.innerText};
+    });
+    assert.equal((printed.during.match(/Suggestion/g)||[]).length,2);
+    assert.match(printed.during,/Concern.*Check this\s+Check that/);
+    assert.doesNotMatch(printed.during,/First|Second/);
+    assert.doesNotMatch(printed.after,/Suggestion|Check this|First|Second/);
+    await page.emulateMedia({media:"screen"});
     await page.addInitScript(() => Object.defineProperty(window,"localStorage",{get(){throw new Error("denied")}}));
     await open("out/index.html");
     await add("Volatile");
     assert(await page.locator(".ovWarning").isVisible());
     assert.match(await notes.innerText(), /Volatile/);
+    assert.equal((await exportNotes()).notes[0].note,"Volatile");
     assert.deepEqual(errors, []);
     console.log("Review panels, browser storage, note migration, isolation, offline and mobile checks passed.");
   } finally {

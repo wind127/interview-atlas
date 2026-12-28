@@ -22,6 +22,7 @@
 !/tests/compat.cjs
 !/tests/search.cjs
 !/tests/playback.cjs
+!/tests/parity.cjs
 !/examples/sample.srt
 !/examples/sample.review.json
 !/.github/workflows/tests.yml

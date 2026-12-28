@@ -61,12 +61,13 @@ async function main() {
     assert.deepEqual(meta.overview.panels[0].legacyKeys,["A|p|Capacity & admission","A|li|Listen"]);
     const review=p.locator("#reader");
     await review.waitFor({state:"visible"});
-    assert.equal(await review.locator("a").count(),6);
+    assert.equal(await review.locator("a.readLink").count(),6);
+    assert.equal(await review.locator("a.citation").count(),4);
     assert.equal(await review.getByRole("link",{name:"untrusted"}).count(),0);
     assert.equal(await review.getByRole("link",{name:"outside"}).count(),0);
     assert.equal(await review.getByRole("link",{name:"test5"}).evaluate(x=>x.href),url("new/legacy-original/list #1.csv"));
     assert.equal(await review.getByRole("link",{name:"test7"}).evaluate(x=>x.href),session.source);
-    await review.getByRole("button",{name:"test1"}).click();
+    await review.getByRole("link",{name:"test1"}).click();
     await active("sessions");
     assert(!await p.locator("#drawer").isVisible());
     await open("#report1");

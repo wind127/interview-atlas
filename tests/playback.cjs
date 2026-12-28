@@ -33,16 +33,232 @@ const audioFile = path.join(output, session.audio);
 fs.mkdirSync(path.dirname(audioFile), {recursive: true});
 fs.writeFileSync(audioFile, wave);
 
+// Eighteen playable sessions plus a text-only one exercise scope changes without any private files.
+function buildLibrary() {
+  const list = Array.from({length: 18}, (_, index) => {
+    const id = (index + 1).toString(16).padStart(12, "0"), audio = "02-audio/" + id + ".wav";
+    fs.writeFileSync(path.join(output, audio), wave);
+    return {...session, id, audio, name: "Synthetic session " + index,
+      cards: [{q: "First cue?", topic: "Demo", t: 2.35}, {q: "Second cue?", topic: "Demo", t: 35}],
+      segments: [
+        {start: 2.35, end: 4, text: "First cue?"},
+        {start: 9, end: 14, text: "Long interval"},
+        {start: 10, end: 11, text: "Short overlap"},
+        ...Array.from({length: 60}, (_, i) => ({
+          start: i + 20, end: i + 21, text: i === 15 ? "Second cue?" : "Sentence " + i
+        }))
+      ]
+    };
+  });
+  const textOnly = {...session, id: "ffeeffeedd00", name: "No audio", audio: null};
+  const library = path.join(output, "library.html");
+  fs.writeFileSync(library, html.replace(original, () => JSON.stringify({...payload, sessions: [...list, textOnly]})));
+  return {list, textOnly, url: pathToFileURL(library).href};
+}
+
+async function checkLibrary(page) {
+  const {list, textOnly, url} = buildLibrary();
+  const audio = page.locator("#transport audio");
+  const button = (scope, name) => page.locator(scope).getByRole("button", {name, exact: true}).first();
+  const close = () => button("#drawer", "Close").click();
+  const current = page.locator("#lines [aria-current]");
+  const follow = page.getByRole("checkbox", {name: "Follow audio"});
+  const keep = scope => page.locator(scope).getByRole("checkbox", {name: "Keep playing across sessions"});
+  const scope = id => page.getByRole("combobox", {name: "Session scope"}).selectOption(id);
+  const waitTime = (time, owner = page) => owner.waitForFunction(t => {
+    const a = document.querySelector("#transport audio");
+    return a && a.readyState >= 1 && a.paused && !a.seeking && Math.abs(a.currentTime - t) < .005;
+  }, time);
+  const waitPlaying = index => page.waitForFunction(id => {
+    const a = document.querySelector("#transport audio");
+    return a && a.src.endsWith(id + ".wav") && !a.paused && !a.seeking && a.currentTime > 2.36;
+  }, list[index].id);
+  const mobile = async () => {
+    for (const [width, height] of [[375,780], [320,568], [740,360]]) {
+      await page.setViewportSize({width, height});
+      const dimensions = await page.evaluate(() => {
+        const nodes = document.querySelectorAll("body, #drawer, #transport, #drawerTools, #lines, #listenBar, .sourceRow");
+        return {overflow: [...nodes].filter(n => n.scrollWidth > n.clientWidth).map(n => n.id || n.className || n.tagName),
+          lines: document.querySelector("#lines").clientHeight};
+      });
+      assert.deepEqual(dimensions.overflow, [], width + " px viewport");
+      if (await page.locator("#drawer").isVisible()) {
+        assert(dimensions.lines >= 90, "transcript height " + dimensions.lines + " at width " + width);
+        await page.dispatchEvent("#lines", "touchmove");
+        assert(!(await follow.isChecked()));
+        await follow.check();
+      }
+    }
+    await page.setViewportSize({width: 1280, height: 720});
+  };
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.goto(url + "#audio");
+  const rows = page.locator(".sourceRow:not(.headers)");
+  const rowAudio = page.locator(".sourceRow audio");
+  assert.equal(await rowAudio.count(), list.length);
+  assert.equal(await rows.last().locator("audio, a").count(), 0);
+  assert(await rowAudio.evaluateAll(nodes => nodes.every(a => a.controls && a.preload === "none" && a.paused)));
+  await mobile();
+  for (let i = 0; i < list.length; i++) {
+    const row = rows.nth(i), src = new URL(list[i].audio, url).href;
+    assert.equal(await row.getByRole("link", {name: "Open audio"}).getAttribute("href"), src);
+    const href = await row.locator("a[download]").getAttribute("href");
+    assert.equal(href, src);
+    assert(fs.readFileSync(new URL(href)).equals(wave));
+  }
+  assert.equal(await rows.first().locator("a[download]").getAttribute("target"), "_blank");
+  // Chromium may ignore download between opaque file: origins. Check the same-origin target
+  // and its bytes separately. Browser-managed downloads bypass request mocks when offline.
+  const hosted = await page.context().newPage();
+  try {
+    const origin = "http://127.0.0.1:8123/";
+    await hosted.route(origin + "**", route => {
+      const request = route.request().url();
+      if (request === origin + "library.html") return route.fulfill({path: path.join(output, "library.html")});
+      if (request === origin + list[0].audio) return route.fulfill({contentType: "audio/wav", body: wave});
+      return route.abort();
+    });
+    await hosted.goto(origin + "library.html#audio");
+    const link = hosted.locator(".sourceRow a[download]").first();
+    const [download] = await Promise.all([hosted.waitForEvent("download", {timeout: 5000}), link.click()]);
+    assert.equal(download.url(), origin + list[0].audio);
+  } finally { await hosted.close(); }
+  await rowAudio.nth(0).evaluate(a => a.play());
+  await rowAudio.nth(1).evaluate(a => a.play());
+  assert(await rowAudio.nth(0).evaluate(a => a.paused));
+  await rows.first().getByRole("button", {name: "Listen"}).click();
+  await page.waitForFunction(() => !document.querySelector("#transport audio").paused);
+  assert(await rowAudio.nth(1).evaluate(a => a.paused));
+  await close();
+  await button("#listenBar", "Pause").waitFor();
+  await rowAudio.nth(1).evaluate(a => a.play());
+  assert(await audio.evaluate(a => a.paused && !a.hasAttribute("src")));
+  assert(await page.locator("#listenBar").isHidden());
+  await rowAudio.nth(1).evaluate(a => a.pause());
+
+  for (const record of list) {
+    await page.goto(url + "#id=" + record.id + "&t=2.35");
+    await page.waitForFunction(id => document.querySelector("#transport audio")?.src.endsWith(id + ".wav"), record.id);
+    await waitTime(2.35);
+    assert.equal(await page.locator("#record").innerText(), record.name);
+    assert.equal(await page.locator("#lines .segment").count(), record.segments.length);
+    assert.equal(await page.locator(".cuePin").count(), record.cards.length);
+    assert.match(await current.innerText(), /First cue/);
+    assert.equal(await page.locator("#transport").getByRole("link", {name: "Open audio"}).getAttribute("href"),
+      new URL(record.audio, url).href);
+  }
+  const slider = page.getByRole("slider", {name: "Transcript density"});
+  await slider.press("ArrowRight");
+  await waitTime(2.45);
+  await slider.press("ArrowLeft");
+  await waitTime(2.35);
+  const seek = async time => {
+    await audio.evaluate((a, t) => { a.currentTime = t; }, time);
+    await waitTime(time);
+  };
+  await seek(6.5);
+  assert.equal(await current.count(), 0);
+  await seek(10.5);
+  assert.match(await current.innerText(), /Short overlap/);
+  await seek(12.5);
+  assert.match(await current.innerText(), /Long interval/);
+  await seek(0);
+  assert.equal(await current.count(), 0);
+  await slider.press("ArrowLeft");
+  await waitTime(0);
+  await seek(90);
+  await slider.press("ArrowRight");
+  await waitTime(90);
+  await seek(35);
+  assert(await follow.isChecked());
+  await page.locator("#lines .segment").first().press("PageDown");
+  assert(!(await follow.isChecked()));
+  await follow.check();
+  await mobile();
+  await close();
+
+  await page.goto(url + "?private-search#bank");
+  await scope(list[0].id);
+  await waitTime(0);
+  assert(await page.locator("#listenBar").isHidden());
+  assert(await audio.evaluate(a => a.preload === "metadata"));
+  await page.locator("#content .jump").first().click();
+  await waitPlaying(0);
+  await audio.evaluate(a => { window.originalAudio = a; window.originalTime = a.currentTime; });
+  const before = await page.evaluate(() => window.attempts);
+  await close();
+  await button(".editTools", "Read transcript").click();
+  assert(await audio.evaluate(a => a === window.originalAudio && !a.paused && a.currentTime >= window.originalTime));
+  assert.equal(await page.evaluate(() => window.attempts), before);
+  await audio.evaluate(a => a.pause());
+  await seek(35);
+  await close();
+  await button(".editTools", "Read transcript").click();
+  await waitTime(2.35);
+  assert.equal(await page.evaluate(() => window.attempts), before);
+  await slider.press("ArrowRight");
+  await waitTime(2.45);
+  const clip = page.getByRole("link", {name: "Current clip"});
+  assert.equal(await clip.getAttribute("href"), url + "#id=" + list[0].id + "&t=2.45");
+  assert.equal(await clip.getAttribute("rel"), "noopener noreferrer");
+  const [opened] = await Promise.all([page.waitForEvent("popup"), clip.click()]);
+  try {
+    await waitTime(2.45, opened);
+    assert.equal(await opened.locator("#record").innerText(), list[0].name);
+    await opened.reload();
+    await waitTime(2.45, opened);
+  } finally { await opened.close(); }
+  await close();
+  await button("#listenBar", "Play").click();
+  await waitPlaying(0);
+  await scope(list[1].id);
+  await waitTime(0);
+  assert(await audio.evaluate(a => a.src.endsWith("2.wav") && a.preload === "metadata"));
+  assert(await page.evaluate(() => window.originalAudio.paused && !window.originalAudio.hasAttribute("src")));
+  assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+  await mobile();
+  await button("#listenBar", "Return to audio").click();
+  assert.equal(await page.locator("#record").innerText(), list[1].name);
+  await keep("#clipTools").check();
+  await page.locator("#lines .segment").first().click();
+  await waitPlaying(1);
+  await close();
+  assert(await keep("#listenBar").isChecked());
+  await scope(list[2].id);
+  await waitPlaying(1);
+  assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+  await keep("#listenBar").uncheck();
+  await scope(textOnly.id);
+  assert(await page.locator("#listenBar").isHidden());
+  assert(await audio.evaluate(a => a.paused && !a.hasAttribute("src")));
+
+  // Pasting a timestamp in this very tab must override background playback.
+  for (const [seconds, index] of [[41.25, ""], [35, "&card=1"], [41.25, "&card=0"]]) {
+    await page.goto(url + "#bank");
+    await scope(list[0].id);
+    await page.locator("#content .jump").first().click();
+    await waitPlaying(0);
+    await close();
+    await page.goto(url + "#id=" + list[0].id + "&t=" + seconds + index);
+    await page.waitForSelector("#drawer[open]");
+    await waitTime(seconds);
+    assert(await audio.evaluate(a => a.paused));
+    assert.match(await current.innerText(), seconds === 35 ? /Second cue/ : /Sentence 21/);
+    await close();
+  }
+}
+
 async function check() {
   const browser = await chromium.launch({headless: true, executablePath: process.env.ATLAS_BROWSER || undefined,
     args: ["--disable-background-networking", "--disable-sync", "--mute-audio"]});
   try {
-    const page = await browser.newPage({offline: true});
+    const contextBrowser = await browser.newContext({offline: true});
+    const page = await contextBrowser.newPage();
     page.setDefaultTimeout(6000);
     const errors = [];
     page.on("pageerror", e => errors.push(e.message));
     page.on("request", req => { if (!req.url().startsWith("file:")) errors.push(req.url()); });
-    await page.route(/^https?:/, route => route.abort());
+    await page.context().route(/^https?:/, route => route.abort());
     await page.addInitScript(() => {
       const play = HTMLMediaElement.prototype.play;
       window.attempts = 0;
@@ -158,8 +374,9 @@ async function check() {
     await button("Retry", "#listenBar").click();
     await playing(15);
     await closeAndStop();
+    await checkLibrary(page);
     assert.deepEqual(errors, []);
-    console.log("Quiet transcript navigation, pause/resume, stop and playback recovery passed.");
+    console.log("Row audio, deep links, quiet navigation, mobile, session changes and playback recovery passed.");
   } finally { await browser.close(); }
 }
 check().catch(error => { console.error(error); process.exitCode = 1; });

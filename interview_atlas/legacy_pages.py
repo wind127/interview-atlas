@@ -50,6 +50,10 @@ class References:
                 r"home|video|audio|text|review[\w-]*|report[0-3]?|bank(?:[KPASH](?:/[\w-]+)?)?",
                 url.fragment):
             return dict(route=url.fragment)
+        # The original HTML reader resolved its directory Markdown to Home.
+        # Keep a raw file link in the archive catalog itself.
+        if rel == "我的面试档案.md" and relative != "index.html":
+            return dict(route="home")
         if rel in self.files:
             return self.files[rel]
         pages = {"我的面试档案.html": "home", "面试检索与回听.html": "bank",

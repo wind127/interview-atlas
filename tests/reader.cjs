@@ -121,7 +121,10 @@ async function check() {
     assert((await clock()) < 8);
     await page.locator("audio").evaluate(a => a.play());
     await page.dispatchEvent("#lines", "wheel");
-    await button("Follow audio").click();
+    const follow = page.getByRole("checkbox", { name: "Follow audio" });
+    assert.equal(await follow.isChecked(), false);
+    await follow.check();
+    assert.equal(await follow.isChecked(), true);
     await button("Close").click();
     await page.waitForSelector("#listenBar:not([hidden])");
     assert.equal(await page.inputValue("#search"), "Atlas Only");

@@ -15,6 +15,7 @@
 #paper:has(.ov) .topline {border-color:var(--ovRule,#d6ddcf)}
 #paper:has(.ov) .topline :is(.crumb,.local,.readLink,.crumb svg) {color:var(--ovChrome,var(--teal))}
 .ov h1,.ov h2,.ov .prose {color:inherit}
+.ov[data-theme=paper] :is(h1,h2,.prose) {font-family:"Iowan Old Style","Palatino Linotype",Palatino,Georgia,"Songti SC",STSong,"Noto Serif CJK SC","Source Han Serif SC",SimSun,serif}
 .ov .prose {margin:0;padding:0;max-width:none}
 .ov .prose h3 {color:var(--accent);line-height:1.5}
 .ov .prose h3:first-child {margin-top:0}
@@ -30,6 +31,10 @@
 .ovHead {justify-content:space-between;margin-bottom:10px}
 .ovTools .drop {flex:0 1 auto}
 .ovTools select {background:var(--surface)}
+.ovBar {position:sticky;top:0;z-index:3;background:var(--surface);padding:7px 0;border-bottom:1px solid var(--rule);margin-bottom:6px}
+.ovBar .ovMode {padding:6px 9px;border:1px solid var(--rule)}
+.ovBar .ovMode[aria-pressed=true] {background:var(--wash);border-color:var(--accent)}
+.ov :is(.ovAside,button,a) {scroll-margin-top:120px}
 .ov .ovPrimary,.ovTabs [aria-pressed=true],.ov .ovMark:hover {background:var(--accent);color:var(--on)}
 .ov .ovPrimary {padding:8px 13px;border-radius:8px}
 .ov .ovPrimary:hover:not(:disabled) {filter:brightness(1.13)}
@@ -44,7 +49,7 @@
 .ovReading>.ovHead {margin-bottom:21px}
 .ov .ovJump {display:none}
 .ov .ovMore {display:none}
-.ovAside {border-left:1px solid var(--rule);padding-left:20px;position:sticky;top:20px;align-self:start;max-height:calc(100dvh - 130px);overflow:auto}
+.ovAside {min-width:0;border-left:1px solid var(--rule);padding-left:20px;align-self:start}
 .ovAside h3 {font-size:16px}
 .ovNote {border-top:1px solid var(--rule);padding:14px 0 6px;font-size:14px}
 .ovNote p {white-space:pre-wrap}
@@ -57,25 +62,32 @@
 .ov [data-kind=question] {--kind:#cb9636}
 .ov [data-kind=concern] {--kind:#d16a5f}
 .ovBlock {position:relative;padding-right:34px;min-height:30px;cursor:pointer}
-.ovBlock:hover {background:var(--wash)}
+.ov:not(.ovReadOnly) .ovBlock:hover {background:var(--wash)}
+.ovReadOnly :is(.ovMark,.ovEmpty) {display:none}
+.ovReadOnly .prose .ovBlock {padding-right:0;cursor:auto;min-height:0}
 .ovInline {display:block}
 .ovInline button {display:block;font-size:14px;white-space:pre-wrap;color:var(--ink);line-height:1.55;text-align:left;background:var(--surface);margin:6px 0;padding:5px 9px;border-left:3px solid var(--kind)}
 .ovInline button:hover {text-decoration:underline}
 .ovUnmatched {border:1px solid var(--rule);border-radius:9px;margin-top:16px;padding:14px;background:var(--wash)}
 .ovUnmatched .ovNote {margin-top:10px}
-.ovAll {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:18px}
-.ovAll .ovBody {display:block;min-width:0;margin:0;padding:0 14px 14px;border:1px solid var(--rule);border-radius:9px;max-height:clamp(250px,32dvh,540px);overflow:auto;scroll-padding-top:65px}
-.ovAll .ovBody:first-child {grid-column:span 2}
-.ovAll .ovReading>.ovHead {position:sticky;top:0;background:var(--surface);padding:12px 0 6px;z-index:1;margin:0 0 10px;border-bottom:1px solid var(--rule)}
+.ovAll {display:flex;flex-wrap:wrap;gap:14px;margin-top:18px}
+.ovAll .ovBody {display:block;flex:1 1 30%;min-width:0;margin:0;padding:0 14px 14px;border:1px solid var(--rule);border-radius:9px}
+.ovAll .ovBody:first-child {flex-basis:62%}
+.ovAll .ovReading>.ovHead {padding:12px 0 6px;margin:0 0 10px;border-bottom:1px solid var(--rule)}
 .ovAll h2 {font-size:18px}
-.ovAll .ovAside {position:static;border:0;border-top:1px solid var(--rule);padding:14px 0 0;margin-top:16px;max-height:none;overflow:visible}
+.ovAll .ovAside {border:0;border-top:1px solid var(--rule);padding:14px 0 0;margin-top:16px}
 .ovAll .ovJump {display:inline-flex}
 @container(max-width:940px){
- .ovAll {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ovAll .ovBody {flex-basis:45%}
 }
-@container(max-width:620px){
+/* Let long reports use the full row instead of stretching short neighbors. */
+.ovAll .ovBody:has(.prose>:nth-child(16)) {flex-basis:100%}
+@media(max-height:620px){
+ .ovAll .ovBody:has(.prose>:nth-child(9)) {flex-basis:100%}
+}
+@container(max-width:760px){
  .ovAll {display:block}
- .ovAll .ovBody {max-height:none;overflow:visible;margin-bottom:16px}
+ .ovAll .ovBody {margin-bottom:16px}
 }
 .ov .prose blockquote.ovBlock {padding-right:38px}
 .ovBlock[data-kind] {background:var(--wash);box-shadow:inset 3px 0 var(--kind);padding-left:10px}
@@ -88,13 +100,15 @@
  .ovTabs button {flex:1 1 28%;padding:10px;font-size:13px}
  .ovTabs small {display:none}
  .ovBody {grid-template-columns:minmax(0,1fr)}
- .ovAside {position:static;border-left:0;border-top:1px solid var(--rule);padding:17px 0 0;max-height:none;overflow:visible;width:100%}
+ .ovAside {border-left:0;border-top:1px solid var(--rule);padding:17px 0 0;width:100%}
  .ov .ovJump {display:inline-flex}
  .ovTools {gap:6px 12px}
+ .ov .ovMore {display:inline-flex}
+ .ov:not(.ovExpanded) .ovExtra {display:none}
 }
 @container(max-width:460px){
- .ov .ovMore {display:inline-flex}
- .ov:not(.ovExpanded) :is(.ovExtra,.ovTools+small:not(.ovWarning)) {display:none}
+ .ov:not(.ovExpanded) .ovTools+small:not(.ovWarning) {display:none}
+ .ovBar {gap:4px 9px}
  .ovBody {margin-top:15px;padding-top:16px}
  .ovTabs button {flex:1 1 44%}
  .ovTools .drop {flex:auto}
@@ -102,6 +116,11 @@
  .ov .ovPrimary {padding:9px}
  .ov .prose li {margin:.7em 0}
  .ovMark {width:31px;height:31px}
+}
+@media (max-height:480px){
+ .ovBar {gap:4px 12px;padding:3px 0}
+ .ov .ovMore {display:inline-flex}
+ .ov:not(.ovExpanded) .ovExtra {display:none}
 }
 .ovPrint {display:none}
 @media print {
@@ -115,6 +134,7 @@
  .ovPrint .prose {max-width:none;line-height:1.55;color:black}
  .ovPrint :is(h1,h2,h3,h4) {break-after:avoid;color:black;margin-top:1em}
  .ovPrint .tableScroll {overflow:visible}
+ .ovPrintMarks>span {display:block;white-space:pre-wrap;overflow-wrap:anywhere;border-left:2pt solid currentColor;padding-left:6pt;margin:3pt 0;font-size:10pt}
  .ovPrint table {width:100%;table-layout:fixed;font-size:10pt}
  .ovPrint :is(th,td) {min-width:0;padding:4pt;overflow-wrap:anywhere}
  .ovPrint tr {break-inside:avoid}
