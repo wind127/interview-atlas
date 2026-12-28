@@ -10,7 +10,7 @@ import re
 from statistics import median
 
 from .review import CATEGORIES
-from .analysis import analyze, session_review
+from .analysis import analyze, enrich, session_review
 
 
 def _write(path: Path, content: str):
@@ -140,6 +140,7 @@ def export(root: Path, sessions: list[dict], history=None):
         (root / directory).mkdir(exist_ok=True)
     manifest, groups, banks = [], defaultdict(list), defaultdict(list)
     for s in sessions:
+        enrich(s)
         uid = s["id"]
         name = _transcript(root / "03-transcripts", s)
         manifest.append({k: s.get(k) for k in ("id", "source", "method", "audio", "video",
@@ -178,8 +179,21 @@ def export(root: Path, sessions: list[dict], history=None):
         for key, report in zip(("frequency", "gaps", "expression", "timeline"), history["reports"]):
             _write(originals / f"{key}.md", report["text"].replace("](../index.html#", "](../../index.html#"))
     template = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
+    for suffix in ("css", "js"):
+        asset = Path(__file__).with_name("overview." + suffix).read_text(encoding="utf-8")
+        template = template.replace("/*__BOARD_" + suffix.upper() + "__*/", asset)
     data = [{k: v for k, v in s.items() if k not in {"source", "method"}} for s in sessions]
     payload = _json({"sessions": data, "insights": insights, "legacy": history}).replace("<", r"\u003c")
     if template.count("__ATLAS_DATA__") != 1:
         raise RuntimeError("Reader template is missing or ambiguous.")
     _write(root / "index.html", template.replace("__ATLAS_DATA__", payload))
+    if history:
+        for page in history["pages"]:
+            target = "#overview" if page == "面试复练概览.html" else (
+                "#bank" if page == "面试检索与回听.html" else "#home")
+            _write(root / page, '<!doctype html><meta charset="utf-8"><title>Interview Atlas</title>'
+                   '<a href="index.html' + target + '">Interview Atlas</a>'
+                   '<script>location.replace("index.html"+(location.hash||"' + target + '"))</script>')
+        if history.get("overview"):
+            _write(root / "transfer-notes.html",
+                   Path(__file__).with_name("transfer.html").read_text(encoding="utf-8"))

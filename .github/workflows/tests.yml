@@ -36,3 +36,6 @@ jobs:
           export ATLAS_BROWSER="$(command -v google-chrome)"
           test -x "$ATLAS_BROWSER"
           node tests/browser.cjs
+          node tests/reader.cjs
+          node tests/overview.cjs
+          node tests/compat.cjs

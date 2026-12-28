@@ -144,7 +144,7 @@ _ASK = re.compile(
     r"^(?:what|why|how|when|where|which|who|tell (?:me|us)|describe|explain|design|implement"
     r"|give (?:me|us)|walk (?:me|us)|write|please|(?:could|can|would|did|do|have) you)\b"
     r"|^(?:请|介绍一下|说说|谈谈|讲讲|聊聊|举个|设计一个|如何|怎么|为什么|什么是|我们(?:接下来)?聊聊)"
-    r"|^(?:那|那么|你|您|这个|再|如果|假设).{0,100}(?:哪些|如何|怎么|什么|为什么|多少|是否|能否)"
+    r"|^(?:那|那么|你|您|这个|再(?!核对|确认|测试|检查|验证|比较|判断|观察|查看|看一下)|如果|假设).{0,100}(?:哪些|如何|怎么|什么|为什么|多少|是否|能否)"
     r"|(?:吗|呢|么|如何|是什么|怎么办|怎么样|多少|有哪些|是什么原因)[。.]?$", re.I
 )
 _HANDOFF = re.compile(

@@ -15,6 +15,7 @@ from pathlib import Path
 from . import __version__, legacy
 from .sources import source_info
 from .archive import export
+from .analysis import refresh_drafts
 from .demo import demo_sessions
 from .incremental import Store, apply_edit, digest, file_hash, read_edits
 from .ingest import prepare_media, read_transcript, transcribe_audio
@@ -177,10 +178,14 @@ def collect(args, root: Path, out: Path, edits, counts, previous, cache):
         strategy = "sidecar" if "review" in files else args.extract
         session = dict(id=uid, name=key, source=key, date=_date_from(key.rsplit("/", 1)[-1]),
                        segments=segments, audio=relative, edited=False, revision=revision,
-                       review_key=digest(["cards-3", strategy, args.ollama, text_key]))
+                       review_key=digest(["cards-4", strategy, args.ollama, text_key]))
         session.update(source_info(files.get("media"), audio, segments))
         _review(args, files, session, old, edits, counts)
+        if not args.ollama:
+            refresh_drafts(session, strategy, old if old.get("revision") == revision else {})
         state = _record(session, media_key, text_key, audio)
+        if session.get("autoNotes"):
+            state["autoNotes"] = session["autoNotes"]
         archive.save(state)
         if cache:
             # Do not persist a partially validated batch of imported edits.

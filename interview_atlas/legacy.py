@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 from .incremental import Store, _distinct, apply_edit, digest, file_hash
 from .sources import resolve_video
+from .legacy_pages import BoardParser, References
 
 CATEGORIES = dict(K="fundamentals", P="projects", A="coding", S="scenarios", H="behavioral")
 SNAPSHOT = "legacy-original"
@@ -129,7 +130,7 @@ def _load(root: Path, entry: str):
     return data, library["items"], page
 
 
-def _links(text, ids, stats):
+def _links(text, ids, stats, relative=''):
     def inert(raw):
         # Preserve readable Markdown while neutralizing HTML, image and reference links.
         return (html.escape(raw, quote=False).replace("[", "&#91;")
@@ -141,12 +142,20 @@ def _links(text, ids, stats):
         fragment = html.unescape(target).partition("#")[2]
         values = parse_qs(fragment)
         if "id" not in values:
-            # Keep inert labels for arbitrary links. Originals remain in the snapshot.
+            refs = stats.get("_refs")
+            url = refs.add(html.unescape(target), relative) if refs else None
+            if url:
+                stats["resources"] = stats.get("resources", 0) + 1
+                return f"[{label}]({url})"
+            stats["inert"] = stats.get("inert", 0) + 1
             return label
         old = values["id"][0]
         if old not in ids:
             _fail("unknown session in a replay link.")
-        second = values.get("t", ["0"])[0]
+        if "t" not in values:
+            stats["sessionLinks"] = stats.get("sessionLinks", 0) + 1
+            return f"[{label}](../index.html#id={ids[old]})"
+        second = values["t"][0]
         if not re.fullmatch(r"\d+(?:\.\d+)?", second):
             _fail("invalid replay time.")
         if "t" in values:
@@ -180,7 +189,24 @@ def _feature(page, ids):
 def _doc(root, data, key, ids, stats):
     title, _, relative = data["docs"][key]
     path = _file(root, relative, ".md")
-    return dict(title=title, text=_links(path.read_text(encoding="utf-8-sig"), ids, stats))
+    return dict(title=title, text=_links(path.read_text(encoding="utf-8-sig"), ids, stats, relative))
+
+
+def _board(root, ids, refs):
+    filename = "面试复练概览.html"
+    if not (root / filename).is_file():
+        return None
+    stats = {"timestamps": 0, "_refs": refs}
+
+    def link(label, target):
+        if not label or any(x in target for x in "()\n"):
+            return label
+        return _links(f"[{html.unescape(label)}]({target})", ids, stats, filename)
+
+    parser = BoardParser(link)
+    parser.feed(_file(root, filename, ".html").read_text(encoding="utf-8-sig"))
+    parser.close()
+    return parser.board()
 
 
 def _cards(data, item, review):
@@ -280,8 +306,12 @@ def migrate(source, entry, out, edits, previous, counts):
             _fail("missing, duplicate or inconsistent session identifiers.")
         if len(data["reports"]) != 4:
             _fail("the legacy format requires four reports.")
-        stats = dict(timestamps=0, unavailableVideos=0)
+        refs = References(source, data, items, ids, _file)
+        stats = dict(timestamps=0, unavailableVideos=0, sessionLinks=0, resources=0, inert=0, _refs=refs)
         reports = [_doc(source, data, f"report{i}", ids, stats) for i in range(4)]
+        for report, description in zip(reports, data.get("desc", [])):
+            if isinstance(description, str):
+                report["description"] = description
         store = Store(out, create=True)
         sessions = [_session(item, reviews[item["id"]], source, out, data, ids, stats)
                     for item in items]
@@ -303,6 +333,16 @@ def migrate(source, entry, out, edits, previous, counts):
                 {k: v for k, v in c.items() if k not in ("group", "tag")} for c in s["cards"]]}
             store.save(dict(id=uid, revision=s["revision"], method=s["method"], review_key="legacy",
                             segments=s["segments"], review=review))
+        stats.pop("_refs")
+        board = _board(source, ids, refs)
+        if board:
+            stats["panels"] = len(board["panels"])
+        catalog = []
+        for path in sorted(source.iterdir()):
+            if path.suffix.lower() in {".md", ".csv"} and path.is_file():
+                url = refs.add(path.name, "index.html")
+                if url:
+                    catalog.append(dict(name=path.name, ref=url.split("=")[-1]))
         stats.update(sessions=len(items), cards=len(data["rows"]),
                      segments=sum(len(s["segments"]) for s in sessions),
                      reports=len(reports), groups=len(data["groups"]))
@@ -313,6 +353,8 @@ def migrate(source, entry, out, edits, previous, counts):
             json.dumps(stats, indent=2), encoding="utf-8")
         print(f"Verified {stats['files']} original files, {stats['segments']} transcript cues, "
               f"{stats['timestamps']} replay links. Unavailable videos: {stats['unavailableVideos']}.")
-        return sessions, {**stats, "reports": reports, "featured": _feature(page, ids)}
+        return sessions, {**stats, "reports": reports, "featured": _feature(page, ids),
+                          "groupsByCode": data["groups"], "overview": board,
+                          "refs": refs.targets, "catalog": catalog}
     except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as error:
         raise ValueError("Incomplete or incompatible legacy archive.") from error

@@ -74,8 +74,8 @@ python -m interview_atlas build ../my-interviews -o ../round-2 --cache ../privat
 python -m interview_atlas build ../my-interviews -o ../round-3 --reuse ../round-2 --edits ../interview-atlas-edits.json
 ```
 
-- Use one strategy per run. `--reuse` reads a previous 0.2 or 0.3 archive. Use `migrate` when reusing a migrated archive. `--cache` creates or updates a dedicated private folder bound to one input directory. An interrupted run can reuse finished sessions on retry. Use an empty or new cache, keep it separate from the inputs and output, and run only one writer per cache.
-- 每次二选一。`--reuse` 读取已有的 0.2 或 0.3 档案。复用迁移过的档案时，请使用 `migrate`。`--cache` 在独立私有目录中按场次保存进度，绑定一个输入目录。若中断，可在重试时复用已完成的场次。首次使用空目录或新目录，缓存、输入和输出互相分开，同一个缓存不要同时写入。
+- Use one strategy per run. `--reuse` reads a previous 0.2, 0.3 or 0.4 archive. Use `migrate` when reusing a migrated archive. `--cache` creates or updates a dedicated private folder bound to one input directory. An interrupted run can reuse finished sessions on retry. Use an empty or new cache, keep it separate from the inputs and output, and run only one writer per cache.
+- 每次二选一。`--reuse` 读取已有的 0.2、0.3 或 0.4 档案。复用迁移过的档案时，请使用 `migrate`。`--cache` 在独立私有目录中按场次保存进度，绑定一个输入目录。若中断，可在重试时复用已完成的场次。首次使用空目录或新目录，缓存、输入和输出互相分开，同一个缓存不要同时写入。
 - File contents are hashed, even when sizes and timestamps are unchanged. The same recording reuses a verified copy of its audio. An updated transcript or a change to speech model name, device or language can trigger new recognition or card processing. A changed review alone does not rerun transcription. Keep the same speech options on later runs. For a model replaced under the same name, rebuild without reuse.
 - 即使文件大小和修改时间没变，也会核对文件内容。未变录屏会复用校验过的音频副本。更换字幕、模型名、设备或语言可能触发重新识别或提取。只改复盘不会重跑语音识别。增量时请沿用原语音参数，若模型同名但实际权重已更换，请完整重建。
 - Every output is independent. Audio copies use additional disk space. The tool always regenerates the browser, Markdown and reports from the current input set. It leaves removed sessions in older snapshots or caches. Editing an old output file by hand will not update reuse records. Put changes in the input sidecar or export JSON from the browser.
@@ -117,12 +117,12 @@ Use a trusted, dedicated local folder. The entry point must contain a JSON data 
 
 1. Choose a new output outside the input and any shared directory. Allow space for the entire original archive plus an independent audio copy, transcripts and reports. The whole folder is copied, including unindexed files. Hidden files, shortcuts, HTML and indexes may contain sensitive data. External recordings stay in their original locations. The archive only stores links to them. Never open legacy pages or shortcuts from an untrusted source.
 2. The importer matches session IDs and checks question counts, original questions, answers, notes, tags and timestamps across the indexes. Broken media references for original video are counted separately. Inconsistent indexes, missing required files, symbolic links and reparse points stop migration. Fix the source in a separate copy, then retry.
-3. `legacy-original` holds the unchanged file contents. `01-sources/legacy-files.json` records relative names, sizes and SHA-256 digests. `verify` checks every preserved file. Add `--source` to compare against the original directory as well. Verification covers regular file contents. It excludes access permissions, extended metadata and external videos. Legacy Markdown links in the new reader are converted to local replay actions. Other embedded links are inert. The original formatting remains in the snapshot.
+3. `legacy-original` holds the unchanged file contents. `01-sources/legacy-files.json` records relative names, sizes and SHA-256 digests. `verify` checks every preserved file. Add `--source` to compare against the original directory as well. Verification covers regular file contents. It excludes access permissions, extended metadata and external videos. Legacy Markdown links in the new reader are converted to local replay actions. Known local files and navigation targets stay clickable. Unrecognized or external links remain plain text. The original formatting remains in the snapshot.
 4. Review the migrated dashboard, self-ratings, audio links, historical and current reports. Verify the downloads before closing the page. Keep the original files.
 
 1. 输出目录必须新建在输入目录之外，避免共享目录。预留整个旧档案加一份独立音频、字幕及报告所需空间。旧目录整体复制，包括未被索引的文件。隐藏文件、快捷方式、网页和索引也可能包含隐私。外部视频只有链接，没有额外备份。请勿打开来历不明的旧网页和快捷方式。
 2. 迁移按编号对应场次，交叉核对题数、原问题、回答、建议、标签和时间。无法打开的原视频单独计数。索引冲突、必需文件缺失、符号链接或重解析点都会中止迁移。建议在另一份副本中修复后重试。
-3. 原始文件内容保存在 `legacy-original`。`01-sources/legacy-files.json` 记录相对路径、大小和 SHA-256 摘要。`verify` 逐个检查副本，指定 `--source` 时还会对比原目录。校验覆盖普通文件内容，不包括访问权限、扩展元数据和外部视频。新阅读器将旧稿时间链接改为本地回听操作，其他嵌入链接以文字展示，原始排版保留在副本中。
+3. 原始文件内容保存在 `legacy-original`。`01-sources/legacy-files.json` 记录相对路径、大小和 SHA-256 摘要。`verify` 逐个检查副本，指定 `--source` 时还会对比原目录。校验覆盖普通文件内容，不包括访问权限、扩展元数据和外部视频。新阅读器将旧稿时间链接改为本地回听操作，已核验的本地文件和页面跳转可点击，不识别的链接和外部链接以文字展示，原始排版保留在副本中。
 4. 请核对首页、掌握情况、回听、历史与新版报告。关闭网页前确认已导出所需修改，并继续保留原件。
 
 ### Add new interviews · 合并新面试
@@ -136,6 +136,36 @@ python -m interview_atlas migrate ../old-archive -o ../combined --add ../my-inte
 In the third command, supply the full separate input collection to `--add`. Omit it if you have no new material. Omit `--edits` when there is no exported JSON. Keep using `migrate` with the same legacy input and `--reuse` the last archive to carry forward compatible edits. The original snapshot is copied and checked on each run. Additional recordings support the usual speech and extraction settings. For earlier Interview Atlas outputs without the six-folder source format, use `build` with the original inputs instead.
 
 第三条命令中，`--add` 指向独立的新面试输入目录，包含希望继续保留的全部新增场次。无新增时可省略，未导出修改时也可省略 `--edits`。后续继续使用同一旧档案执行 `migrate`，并用 `--reuse` 指向上一版以继承来源匹配的人工校订。每次都重新复制并校验原件副本。新增录屏沿用常规语音和提取选项。若是早期 Interview Atlas 输出且没有上述六目录旧格式，请对原始输入使用 `build`。
+
+## Reader
+
+### Search, listen and rehearse · 检索、回听与复练
+
+Search the question bank with space-separated terms, including session names. The session and keyword filters apply to card and transcript results. Category, topic, original tag and rating narrow the cards only. Old Chinese category names also work. A result opens the matching timestamp. The density strip represents characters per interval, not audio volume. Speed stays in effect when switching sessions in the current tab. Use the bottom bar to return to playback or stop it.
+
+题库可输入场次名和多个关键词，以空格分隔。场次与关键词同时作用于题卡和转写，分类、知识点、原始标签和掌握情况只筛选题卡。旧分类名仍可搜。点击命中结果可回到原时间。密度图按各时间段的转写字数计算，不代表音量。同一页面内切换场次会保持倍速，可用底部播放条返回或停止播放。
+
+Every newly generated session review covers all extracted cards. Local rules identify possible evidence, select sentences in their original order and suggest exercises. They can miss a negation or a speaker change and cannot reproduce individual editorial judgment. Check dates, numbers, wording, and speaker attribution before using an answer. Changing the question, answer or category flags an untouched automatic suggestion for refresh. Export edits and rebuild for a fresh draft. Manually changed notes take precedence.
+
+新建单场复盘覆盖已提取的所有题卡。本地规则从回答中选取原句，保留先后顺序，给出核实方向和练习。它仍可能漏判否定或说话人切换，精编需要本人复核。使用前请核对日期、数字、表述和说话人。改动问题、回答或分类时，未改过的自动建议会标为待更新。导出题卡修改 JSON 后重建即可刷新，人工改过的备注优先保留。
+
+### Private annotations · 私人批注
+
+Open **Review board** for the current analysis or the imported panels. Select a theme, comment on a panel, or mark a passage as a suggestion, keeper, question or concern. Copying a reply only prepares text. Nothing is sent. The browser stores notes for this page when permitted. Export notes before moving the archive, clearing storage or switching profiles. Keep the backup private because it can include quoted text. Practice drafts stay in memory. Card edits, board notes and the HTML archive have separate exports.
+
+「复练概览」可以在本次分析和导入的历史面板间切换，可换主题、写面板评论、将段落标为建议、保留、疑问或顾虑。复制回复只生成文字。浏览器允许时会在本地保存批注，移动目录、清理存储或切换配置前要导出批注 JSON。备份含引用片段，请私下保存。复练输入只在内存里。题卡修改、面板批注、网页副本分别导出。
+
+1. If you saved notes on the earlier six-folder review board, open **Manage data → Local transfer guide**. Drag the green link to your bookmarks bar. Open the original board at its original location in the same browser profile. Activate that bookmark on the local page and save the notes file privately.
+2. Open **Review board** in the new archive and import the JSON. Confirm the import after reviewing the prompt. Verify your comments and marks. Remove the temporary bookmark. The exporter reads only the current board’s two note entries. It leaves the originals untouched and cannot recover cleared storage.
+3. For future moves, export the board’s own JSON, then import it into an archive containing the original sessions. Recheck references after changing the source material.
+
+1. 如果在六目录旧版的复练概览里存过批注，先打开「数据管理 → 打开本地迁移工具」。把绿色链接拖到书签栏。在原浏览器配置中打开原位置的旧概览，点击刚才保存的书签，将批注文件保存在私人目录。
+2. 在新版「复练概览」导入 JSON，阅读提示并确认。核实评论和标注后移除临时书签。导出工具仅读取这一旧页面的两项批注记录，保留旧记录，无法找回已清空的浏览器存储。
+3. 此后迁移请使用概览自带的批注 JSON 导出功能，导入目标需包含原有场次。原材料有变化时需核实引用。
+
+The generated compatibility pages forward legacy URLs to the new reader. The original URLs still open the old archive. To use an existing bookmark with the new reader, point it at the matching filename in the new folder while preserving the fragment. An original video outside the folder still requires its original local path.
+
+新目录中的同名兼容入口会将旧地址转到新版。旧目录里的书签仍会打开旧页面。使用新版时，将书签路径指向新目录下同名文件并保留井号后的内容。外部原视频仍需留在原位置。
 
 ## Troubleshooting · 排错
 

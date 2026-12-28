@@ -10,6 +10,8 @@ from statistics import median
 import html
 import re
 
+from .coaching import SLOTS, drill
+
 
 def _plain(value):
     return " ".join(str(value or "").split())
@@ -65,24 +67,31 @@ def _topic_key(row):
 
 
 _MARKERS = {
+    "outcome": r"结果|交付|完成|落地|上线|节省|提升|降低|反馈|\b(?:outcome|delivered|shipped|feedback|result|improved|saved)\b",
     "owner": r"\b(?:i|my|mine)\b|我(?!们)|本人|个人负责",
     "reason": r"因为|所以|代价|替代|权衡|相比|而非|优缺点|原因|取舍|\b(?:because|trade.?off|instead|rather|cost|chose|versus)\b",
     "check": r"验证|比对|对比|回放|压测|测试|监控|复现|观测|核对|\b(?:test\w*|measur\w*|benchmark\w*|replay\w*|verif\w*|compared|monitored)\b",
     "boundary": r"边界|为空|异常|回滚|失败|超时|重试|冲突|降级|兜底|越界|重复请求|\b(?:empty|error|fails?|failure|timeout|retry|lost|rollback|edge case|duplicate)\b",
     "example": r"例如|举例|比如|举个例子|场景|\b(?:for example|for instance|such as|example)\b",
+    "edge": r"边界|越界|空输入|单元素|为空|\b(?:empty|edge case|singleton|single.element)\b",
     "cost": r"复杂度|线性时间|常数空间|\b(?:complexity|linear time|constant space|quadratic|O\s*\()",
     "measure": r"\d\s*(?:%|％|毫秒|秒|倍|小时|天|ms\b|seconds?\b|qps|rps|requests?\b|users?\b)",
-    "uncertain": r"不清楚|不太?确定|不太?知道|不太?了解|忘了|忘记了|没想好|记不清|说不上来|\b(?:not sure|unsure|don.t know|can.t remember|no idea)\b",
+    "uncertain": r"不清楚|不太?确定|不太?知道|不太?了解|忘了|忘记了|没想好|记不清|说不上来|好像|\b(?:not sure|unsure|don.t know|can.t remember|no idea|uncertain)\b",
 }
 _MARKERS = {k: re.compile(v, re.I) for k, v in _MARKERS.items()}
 _NAMES = {
     "owner": ("个人职责", "personal role"), "reason": ("选择理由", "rationale"),
     "check": ("验证方法", "verification"), "boundary": ("边界或故障", "failure case"),
     "example": ("具体例子", "worked example"), "cost": ("复杂度", "complexity"), "measure": ("量化结果", "measurements"),
+    "edge": ("边界输入", "edge input"),
     "baseline": ("可比的前后值", "before and after values"),
 }
 _FILLER = re.compile(r"就是说|然后呢|怎么说呢|嗯+|呃+|就是|然后|\b(?:um+|uh+|you know|basically|like I said)\b", re.I)
 _LEAD = re.compile(r"^(?:(?:就是说|然后呢|怎么说呢|嗯+|呃+|就是|然后|um+|uh+|you know|basically)[,，、\s]+)+", re.I)
+_PREFACE = re.compile(r"^(?:(?:那个|好的|请问一下|我想问一下|okay|well|so)[,，、\s]+)+", re.I)
+_AUTO_NOTE = ("[Auto draft · 待核实] Check speaker turns and the answer boundary. "
+              "请核对说话人和回答范围。")
+_PRACTICE_NOTE = "[Practice draft · 复练草稿]"
 
 # Only an explicit pair within a single answer can yield a derived percentage.
 _UNIT = r"毫秒|分钟|秒|小时|(?:(?:ms|seconds?|minutes?|hours?|qps|rps|s)\b)"
@@ -91,6 +100,11 @@ _CHANGE = re.compile(
     rf"(?:to|→|->|(?:减少|降低|下降|降|升|提高|缩短|提升|增加)?[至到])\s*"
     rf"(\d{{1,10}}(?:\.\d{{1,5}})?)\s*({_UNIT})", re.I
 )
+
+
+_NEGATED = re.compile(
+    r"(?:没有|没能|未能|并非|并不|不是|未曾|并未|没[降提升减增]|未[降提升减增]|不曾|尚未|不一定|不属实)"
+    r"|\b(?:not|never|no|without|neither|false|incorrect|unverified|hypothetical)\b|n['’]t\b", re.I)
 
 
 def _changes(answer, zh):
@@ -102,6 +116,8 @@ def _changes(answer, zh):
             continue
         prefix = re.split(r"[。！？!?;；]|\.\s", text[:match.start()])[-1]
         trailing = re.split(r"[。！？!?;；]|\.\s", text[match.end():])[0]
+        if _NEGATED.search(prefix + " " + trailing):
+            continue
         if re.search(r"预计|预期|目标|预算|区间|范围|假设|如果|计划|\b(?:goal|target|plan|range|between|budget|if|would|suppose)\b", prefix, re.I):
             continue
         if not re.search(r"(?:from|从|由)\s*$", prefix, re.I) and not re.search(r"降|升|减少|增加|缩短|→|->", match[0]):
@@ -148,7 +164,9 @@ class _Answer:
     @property
     def note(self):
         value = _plain(self.card.get("note"))
-        return "" if value.startswith("[Auto draft") else value
+        if self.session.get("method") in ("auto", "labels") and value.startswith((_AUTO_NOTE, _PRACTICE_NOTE)):
+            return ""
+        return value
 
     @cached_property
     def signals(self):
@@ -167,7 +185,7 @@ class _Answer:
         kind = self.card.get("category")
         if "uncertain" in present:
             return "uncertain"
-        if "measure" in present and "baseline" not in present and re.search(
+        if "measure" in present and "baseline" not in present and not _NEGATED.search(self.a) and re.search(
                 r"[%％倍]|降|升|优化|提[高升]|\b(?:cut|faster|improv\w*|fell|increase\w*)\b", self.a, re.I):
             return "baseline"
         if kind == "fundamentals" and "example" not in present:
@@ -200,6 +218,15 @@ class _Answer:
 
 # Phrases denote what was (or wasn't) visible in the answer, never a skills score.
 _COACH = {
+    "outcome": (
+        ("补充结果或反馈", "核对交付记录或实际反馈，找出一项能说明个人贡献的结果"),
+        ("Make the outcome concrete", "Check your deliverable or feedback for one outcome linked to your contribution")),
+    "comparison": (
+        ("核对两次测量的可比性", "确认负载、时间窗和指标口径一致，再引用变化幅度"),
+        ("Check comparability", "Verify matching workloads, windows and metric definitions before citing the change")),
+    "measure": (
+        ("核对量化依据", "对照原始记录补充指标名称、数值与单位。找不到记录时保留定性描述"),
+        ("Verify the measurement", "Check the metric, value and unit against the record. Keep it qualitative if unavailable")),
     "uncertain": (
         ("原话里有不确定的表述", "先说能确认的条件，再说一个能排除错误猜测的小实验"),
         ("You expressed uncertainty", "Separate the known condition from the guess. Name one test that could disprove it")),
@@ -215,6 +242,9 @@ _COACH = {
     "owner": (
         ("个人贡献需要讲清", "从团队方案里单独指出你做的一个决定、交付物和协作边界"),
         ("Clarify personal responsibility", "Identify one decision you made, its deliverable and where a teammate took over")),
+    "edge": (
+        ("验证边界输入", "分别手算空输入、单元素输入和最坏情况，检查终止条件与开销"),
+        ("Check edge inputs", "Trace empty, single-element and worst-case inputs. Check termination and cost")),
     "boundary": (
         ("需要验证失败路径", "把两个请求交错执行，指出哪一步可能失败，以及如何恢复"),
         ("Stress the failure path", "Interleave two requests. Show the step that could fail and how to recover")),
@@ -247,9 +277,9 @@ def _lead(row):
     return next((s for s in phrases if _MARKERS[focus].search(s)), row.a)
 
 
-def _rewrite(row, zh):
+def _rewrite(row, zh, *, focus=(), slot=None):
     parts = _sentences(row)
-    priority = ("measure", "owner", "check", "reason", "boundary", "cost")
+    priority = (*focus, "measure", "owner", "check", "reason", "boundary", "cost")
     def rank(value):
         return next((i for i, key in enumerate(priority) if _MARKERS[key].search(value)), len(priority))
 
@@ -257,14 +287,23 @@ def _rewrite(row, zh):
     if "uncertain" in row.signals:
         chosen = [_lead(row)]
     else:
-        chosen = sorted(dict.fromkeys(parts), key=rank)[:3]
+        # Choose relevant evidence without reversing steps or cause and effect.
+        highlights = set(sorted(dict.fromkeys(parts), key=rank)[:3])
+        chosen = [p for p in dict.fromkeys(parts) if p in highlights]
     answer = " ".join(chosen) or row.a
-    deltas = list(_changes(answer, zh))[:2]
+    deltas = [] if "uncertain" in row.signals else list(_changes(answer, zh))[:2]
+    draft = _short(answer, 240)
+    if "uncertain" in row.signals and not _MARKERS["uncertain"].search(draft):
+        # A late qualification must not be cut off, leaving an apparent assertion.
+        start = _MARKERS["uncertain"].search(answer).start()
+        draft = "…" + _short(answer[max(0, start - 80):], 238)
     if deltas:
         prompt = "核对负载、时间窗和指标口径是否一致" if zh else "Confirm matching workload, window and metric definitions"
         detail = "按这组值计算" if zh else "Calculated from those values"
-        return f"{_short(answer, 240)} {detail} · {' / '.join(deltas)}. 〔{prompt}〕"
-    return f"{_short(answer, 240)} 〔{_coach(row, zh)[1]}〕"
+        draft += f" {detail} · {' / '.join(deltas)}."
+    else:
+        prompt = _coach(row, zh)[1]
+    return f"{draft} " + (slot or f"〔{prompt}〕")
 
 
 def _count(rows):
@@ -454,28 +493,108 @@ def _timeline(groups, zh):
             yield "- " + row.ref(zh)
 
 
+def _question(row):
+    return _PREFACE.sub("", _LEAD.sub("", row.q)) or row.q
+
+
+def _practice(row, zh):
+    focus, outline, task = drill(row.q, row.card.get("category"), _INTRO.search(row.q), zh)
+    issue = row.issue
+    if issue != "uncertain" and "baseline" in row.signals:
+        issue = "comparison"
+    elif issue not in ("uncertain", "baseline"):
+        issue = next((key for key in focus if key not in row.signals), "probe")
+    reason, check = _COACH[issue][0 if zh else 1]
+    rewrite = _rewrite(row, zh, focus=focus, slot=SLOTS[issue][0 if zh else 1])
+    return outline, reason, check, rewrite, task
+
+
+def enrich(session: dict) -> None:
+    """Add editable local prompts at export, leaving source, cache and curated notes intact."""
+    if (session.get("method") not in {"labels", "auto"} or session.get("edited")
+            or session.get("legacyId") is not None or session.get("reviewText")):
+        return
+    for index, card in enumerate(session["cards"]):
+        note = card.get("note", "")
+        if note not in ("", _AUTO_NOTE):
+            continue
+        row = _Answer(session, card, index)
+        zh = _zh(row.q + " " + row.a)
+        _, reason, _, rewrite, task = _practice(row, zh)
+        prefix = note or _PRACTICE_NOTE
+        topic = _short(_question(row), 58)
+        card["note"] = (f"{prefix} {topic} · {reason}。试着这样答 · {rewrite} 练习 · {task}" if zh else
+                        f"{prefix} {topic} · {reason}. Try saying · {rewrite} Practice · {task}")
+
+
+        session.setdefault("autoNotes", []).append(card["note"])
+
+
+_REFRESH = "[Refresh draft · 请重建以更新自动建议]"
+
+
+def refresh_drafts(session, strategy, prior):
+    """Only replace system notes. A manual change to the note always wins."""
+    if session.get("method") != "edited" or strategy not in ("labels", "auto"):
+        return
+    cards = session["cards"]
+    if not any(c.get("note", "").startswith((_REFRESH, _AUTO_NOTE, _PRACTICE_NOTE)) for c in cards):
+        return
+    from .review import infer_review
+
+    # Earlier exports can include unchanged suggestions attached to a new answer.
+    # Compare exact, reproducible drafts rather than trusting a prefix alone.
+    base = dict(method=strategy, **infer_review(session["segments"], mode=strategy))
+    enrich(base)
+    known = set(base.get("autoNotes", [])) | set(prior.get("autoNotes", []))
+    for card in cards:
+        note = card.get("note", "")
+        if note != _REFRESH and note not in known:
+            continue
+        copy = dict(card, note=_AUTO_NOTE if note.startswith(_AUTO_NOTE) else "")
+        enrich(dict(method="auto", cards=[copy]))
+        card["note"] = copy["note"]
+        session.setdefault("autoNotes", []).append(card["note"])
+
+
 def session_review(session: dict) -> str:
     """A navigable review grounded in the wording and timestamps of one session."""
     rows = [_Answer(session, c, i) for i, c in enumerate(session["cards"])]
     zh = _zh(" ".join(r.q + " " + r.a for r in rows) or session["name"])
-    lines = ["# " + _md(session["name"]), _md(session["summary"])]
+    lines = ["# " + _md(session["name"]), _md(session.get("summary"))]
     if not rows:
         lines.append("暂未提取完整问答，请对照逐字稿补录。" if zh else
                      "No complete turns found. Add cards from the transcript.")
         return "\n\n".join(lines)
+    priority = min(rows, key=lambda r: (r.card.get("mastery") != "practice",
+                                         r.issue not in ("uncertain", "baseline"),
+                                         r.card.get("mastery") == "confident", r.index))
+    lines.append("## 场次总览" if zh else "## Session overview")
+    topics = len({_topic_key(row) for row in rows})
+    lines.append((f"本场提取 {len(rows)} 组问答，涉及 {topics} 个主题。建议先复练第 {priority.index + 1} 题" if zh else
+                  f"Question pairs · {len(rows)}. Topics · {topics}. Start with question {priority.index + 1}")
+                 + " · " + priority.ref(zh) + " · " + _md(_short(priority.q)))
     lines.append("## 面试时间线" if zh else "## Interview timeline")
     for row in rows:
-        lines.append("- " + row.ref(zh) + " · " + _md(row.q))
-    lines.append("## 回听与核对" if zh else "## Claims to check")
-    priority = sorted(rows, key=lambda r: (r.card.get("mastery") != "practice",
-                                           r.issue not in ("uncertain", "baseline"),
-                                           r.card.get("mastery") == "confident", r.index))
-    for row in priority[:3]:
-        reason, tip = _coach(row, zh)
-        lines.append(f"### {_md(row.topic)} · {reason}")
-        lines.append(row.ref(zh) + " · " + _md(_lead(row)))
-        lines.append(_md(row.note or tip))
-        lines.append(("**试着这样答** " if zh else "**Try saying** ") + _md(_rewrite(row, zh)))
+        lines.append(f"- {row.index + 1}. " + row.ref(zh) + " · " + _md(_short(row.q)))
+    lines.append("## 逐题复盘" if zh else "## Question-by-question review")
+    lines.append("以下建议来自本地文本规则。改写摘选、重排本题原句，〔〕内是待核实或补充的内容。请对照原文核实说话人和回答范围。"
+                 if zh else "Local rules select and reorder statements from each answer. Verify or fill in the "
+                 "〔prompts〕. Check speaker turns and answer boundaries against the source.")
+    for row in rows:
+        local_zh = _zh(row.q + " " + row.a)
+        outline, reason, check, rewrite, task = _practice(row, local_zh)
+        lines.append(f"### {row.index + 1}. {_md(_short(_question(row)))}")
+        topic = " · " + _md(row.topic) if _norm(row.topic) != _norm(row.q) else ""
+        lines.append(row.ref(local_zh) + topic)
+        fields = [("原问", "Original question", row.q), ("原答", "Original answer", row.a),
+                  ("题意与答题顺序", "Focus and outline", outline), ("复练重点", "Practice focus", reason),
+                  ("核实建议", "What to verify", check), ("试着这样答", "Try saying", rewrite),
+                  ("下一步练习", "Next drill", task)]
+        if row.note:
+            fields.append(("原复盘建议", "Review note", row.note))
+        for cn, en, value in fields:
+            lines.append(f"**{cn if local_zh else en}** " + _md(value))
     return "\n\n".join(lines)
 
 

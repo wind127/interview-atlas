@@ -1,0 +1,85 @@
+/* Keep the reading palette local so it never leaks into other views. */
+.ov {--surface:#fffefa;--wash:#e9ede3;--accent:#145f4c;--on:#fff;--rule:#d7ded3;--ink:#193f35;--low:#53685f;color:var(--ink);padding:clamp(15px,2vw,29px);border-radius:17px;background:var(--surface);border:1px solid var(--rule);color-scheme:light;container-type:inline-size}
+.ov[data-theme=blueprint] {--surface:#f6fbff;--wash:#e4f0fc;--accent:#1a568b;--rule:#c6dcee;--ink:#153c60;--low:#45647b}
+.ov[data-theme=shadcn] {--surface:white;--wash:#f1f1f2;--accent:#23242b;--rule:#dedee1;--ink:#1b1b21;--low:#56565e;border-radius:7px}
+.ov[data-scheme=dark] {--surface:#192425;--wash:#293637;--rule:#415052;--ink:#e8efec;--low:#b3c5be;--accent:#a7e7bf;--on:#15231c;color-scheme:dark}
+.ov[data-scheme=dark][data-theme=blueprint] {--surface:#112438;--wash:#1d354f;--rule:#364e64;--accent:#a8d6ff}
+.ov[data-scheme=dark][data-theme=shadcn] {--surface:#18181b;--wash:#2a2a2d;--rule:#39393d;--accent:#f4f4f5}
+#paper:has(.ov[data-scheme=dark]) {background:#101a1b;--ovChrome:#d6e5df;--ovRule:#415052}
+@media(prefers-color-scheme:dark){
+ #paper:has(.ov[data-scheme=auto]) {background:#101a1b;--ovChrome:#d6e5df;--ovRule:#415052}
+ .ov[data-scheme=auto] {--surface:#192425;--wash:#293637;--rule:#415052;--ink:#e8efec;--low:#b3c5be;--accent:#a7e7bf;--on:#15231c;color-scheme:dark}
+ .ov[data-scheme=auto][data-theme=blueprint] {--surface:#112438;--wash:#1d354f;--rule:#364e64;--accent:#a8d6ff}
+ .ov[data-scheme=auto][data-theme=shadcn] {--surface:#18181b;--wash:#2a2a2d;--rule:#39393d;--accent:#f4f4f5}
+}
+#paper:has(.ov) .topline {border-color:var(--ovRule,#d6ddcf)}
+#paper:has(.ov) .topline :is(.crumb,.local,.readLink,.crumb svg) {color:var(--ovChrome,var(--teal))}
+.ov h1,.ov h2,.ov .prose {color:inherit}
+.ov .prose {margin:0;padding:0;max-width:none}
+.ov .prose h3 {color:var(--accent);line-height:1.5}
+.ov .prose h3:first-child {margin-top:0}
+.ov .prose th,.ov .prose code,.ov .prose blockquote,.ov .citation:hover,.ov button.ovQuote:hover {background:var(--wash)}
+.ov .prose :is(th,td,blockquote,hr),.ov select {border-color:var(--rule)}
+.ov :is(.citation,.readLink),.ov .readLink:hover {color:var(--accent);background:transparent}
+.ov :is(.readLink,.ovPrimary,.ovJump) {font-size:13px;padding:7px 0;display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.ov :is(.readLink,.ovJump):hover {text-decoration:underline}
+.ov small,.ovEmpty {font-size:13px;color:var(--low)}
+.ov .ovWarning,.ov .ovStatus {font-weight:650}
+.ov .ovStatus {display:block}
+.ovHead,.ovTools {display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px}
+.ovHead {justify-content:space-between;margin-bottom:10px}
+.ovTools .drop {flex:0 1 auto}
+.ovTools select {background:var(--surface)}
+.ov .ovPrimary,.ovTabs [aria-pressed=true],.ov .ovMark:hover {background:var(--accent);color:var(--on)}
+.ov .ovPrimary {padding:8px 13px;border-radius:8px}
+.ov .ovPrimary:hover:not(:disabled) {filter:brightness(1.13)}
+.ov :is(.ovPrimary,.ovTools,.ovJump) svg {width:16px;height:16px}
+.ovTabs {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:21px 0 14px}
+.ovTabs button {display:flex;align-items:center;gap:8px;line-height:1.35;text-align:left;background:var(--wash);font-size:14px;padding:13px 11px;border-radius:8px;font-weight:600}
+.ovTabs button:hover {box-shadow:inset 0 0 0 1px var(--accent)}
+.ovTabs small {font-weight:400;font-size:12px;color:inherit}
+.ovTabs span {margin-left:auto;border:1px solid currentColor;border-radius:20px;font-size:12px;padding:0 5px}
+.ovBody {margin-top:22px;display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,28%);border-top:1px solid var(--rule);gap:clamp(16px,2vw,35px);padding-top:23px}
+.ovReading {min-width:0}
+.ovReading>.ovHead {margin-bottom:21px}
+.ov .ovJump {display:none}
+.ov .ovMore {display:none}
+.ovAside {border-left:1px solid var(--rule);padding-left:20px;position:sticky;top:20px;align-self:start;max-height:calc(100dvh - 130px);overflow:auto}
+.ovAside h3 {font-size:16px}
+.ovNote {border-top:1px solid var(--rule);padding:14px 0 6px;font-size:14px}
+.ovNote p {white-space:pre-wrap}
+.ovQuote {margin:6px 0 8px;color:var(--low);padding-left:10px;border-left:2px solid var(--accent);font-size:13px;white-space:pre-wrap;width:100%}
+.ovNote .ovTools {gap:16px}
+.ovNote .readLink {font-size:13px}
+.ovNote strong:before {content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--kind,var(--accent));margin-right:7px}
+.ov [data-kind=suggestion] {--kind:#518cd7}
+.ov [data-kind=keep] {--kind:#3bae79}
+.ov [data-kind=question] {--kind:#cb9636}
+.ov [data-kind=concern] {--kind:#d16a5f}
+.ovBlock {position:relative;padding-right:34px;min-height:30px}
+.ov .prose blockquote.ovBlock {padding-right:38px}
+.ovBlock[data-kind] {background:var(--wash);box-shadow:inset 3px 0 var(--kind);padding-left:10px}
+.ovMark {display:inline-flex;justify-content:center;align-items:center;border-radius:50%;color:var(--accent);width:29px;height:29px;border:1px solid var(--rule);font-size:13px;font-weight:600;float:right}
+.ovBlock>.ovMark {position:absolute;right:0;top:0}
+.ovBlock>.ovMark svg {width:16px;height:16px}
+.ov .tableScroll {margin:15px 0;padding:0}
+@container(max-width:820px){
+ .ovTabs {display:flex;flex-wrap:wrap}
+ .ovTabs button {flex:1 1 28%;padding:10px;font-size:13px}
+ .ovTabs small {display:none}
+ .ovBody {grid-template-columns:minmax(0,1fr)}
+ .ovAside {position:static;border-left:0;border-top:1px solid var(--rule);padding:17px 0 0;max-height:none;overflow:visible;width:100%}
+ .ov .ovJump {display:inline-flex}
+ .ovTools {gap:6px 12px}
+}
+@container(max-width:460px){
+ .ov .ovMore {display:inline-flex}
+ .ov:not(.ovExpanded) :is(.ovExtra,.ovTools+small:not(.ovWarning)) {display:none}
+ .ovBody {margin-top:15px;padding-top:16px}
+ .ovTabs button {flex:1 1 44%}
+ .ovTools .drop {flex:auto}
+ .ovTools select {font-size:13px}
+ .ov .ovPrimary {padding:9px}
+ .ov .prose li {margin:.7em 0}
+ .ovMark {width:31px;height:31px}
+}

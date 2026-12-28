@@ -10,10 +10,16 @@
 !/pyproject.toml
 !/interview_atlas/*.py
 !/interview_atlas/app.html
+!/interview_atlas/overview.js
+!/interview_atlas/transfer.html
+!/interview_atlas/overview.css
 !/docs/*.md
 !/docs/demo.png
 !/tests/test_*.py
 !/tests/browser.cjs
+!/tests/reader.cjs
+!/tests/overview.cjs
+!/tests/compat.cjs
 !/examples/sample.srt
 !/examples/sample.review.json
 !/.github/workflows/tests.yml

@@ -24,6 +24,12 @@ Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html`. The overview hig
 
 The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Switch the interface between English and 简体中文. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
 
+## Review a round in 0.4.0
+
+- **Find the exact moment.** Filter the question bank by session or original tag. Switch between matching cards and transcript lines, then jump to the audio. The density strip shows where speech was transcribed and marks each question. Minimize playback to keep listening while you browse.
+- **Rehearse each answer.** Open a session review for the original exchange, an outline, a suggested rewrite and a follow-up for every extracted card. Brackets mark details to supply or verify. Return from practice to your filtered list.
+- **Keep a review journal.** Open the five-panel **Review board** to annotate passages, leave comments and copy a summary. Export private notes JSON separately from card edits before changing browsers or rebuilding.
+
 ## Import a legacy archive
 
 Have a complete six-folder archive with `我的面试档案.html` and `library.js`? Run these commands outside any shared folder. Replace `../old-archive` with the dedicated archive directory. This format is distinct from an Interview Atlas 0.1 or 0.2 export.
@@ -34,6 +40,8 @@ python -m interview_atlas verify ../migrated --source ../old-archive
 ```
 
 Open `../migrated/index.html`. The manual reports and session notes remain separate from the new analysis. The importer verifies a full copy of the old directory, including extra files, and copies its audio into the new reader. Original videos outside that directory remain at their existing paths. Keep them for playback. [Supported format, storage, additional sessions and verification](docs/guide.md#migration).
+
+Old report, review, category and timestamp bookmarks work with the generated entry pages. For notes saved by the original browser, use **Manage data → Local transfer guide**. See [playback, annotation transfer and limits](docs/guide.md#reader).
 
 ## Use your own material
 
