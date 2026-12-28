@@ -2263,7 +2263,7 @@ function showListenBar(){
     if(audio.paused)start();else audio.pause();
   });
   const back=btn('',T('Return to audio','返回播放'),()=>{
-    if(player.preview||drawer.lang!==lang){openRecord(s,audio.currentTime,false);return}
+    if(player.preload||player.preview||drawer.lang!==lang){openRecord(s,audio.currentTime,false);return}
     listenBar.hidden=true;drawer.showModal();
     player.resumeFollowing();
   });
@@ -2326,7 +2326,7 @@ function buildTimeline(s,duration,seek){
 }
 function openRecord(s,t,autoplay,target=-1,preload=false){
   const media=s.media,reuse=player?.s===s&&!autoplay;
-  const quiet=preload&&listenBar.hidden;
+  const quiet=preload&&listenBar.hidden&&!player?.retained;
   // Reading another interview should not take over the current audio when
   // the listener has explicitly opted into background playback.
   const preview=!!(player&&keepPlaying&&player.retained&&!player.audio.ended&&
@@ -2471,7 +2471,7 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
     if(media)read.append(btn('light',T('Play this interview','播放本场'),()=>openRecord(s,position,true,active),'mic'));
     transport.append(read);
   }else if(media){
-    player={audio,s,start,stopFollowing,resumeFollowing,quiet,retained:reuse&&player.retained,get waiting(){return waiting}};
+    player={audio,s,start,stopFollowing,resumeFollowing,quiet,preload,retained:reuse&&player.retained,get waiting(){return waiting}};
     if(!reuse){
       audio.controls=true;audio.preload='metadata';audio.src=media;
       audio.defaultPlaybackRate=audio.playbackRate=playRate;
@@ -2526,7 +2526,9 @@ function openRecord(s,t,autoplay,target=-1,preload=false){
   else seek(t,autoplay,target,false);
 }
 drawer.onclose=()=>{
-  if(drawer.open||!player)return;
+  // A pending close event can arrive after Back has preloaded another
+  // session. That player has never belonged to the closing dialog.
+  if(drawer.open||!player||player.preload)return;
   if(!player.audio.ended&&(player.retained||!player.audio.paused))showListenBar();
   else release();
 };

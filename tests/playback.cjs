@@ -256,10 +256,39 @@ async function checkLibrary(page) {
   await scope(list[0].id);
   await page.locator("#content .jump").first().click();
   await waitPlaying(0);
+  // The dialog's close notification is queued. Force it to arrive after
+  // history has changed sessions, independently of browser scheduling.
+  await page.evaluate(() => {
+    const drawer = document.querySelector("#drawer"), finish = drawer.onclose;
+    drawer.onclose = () => { window.finishClose = () => { drawer.onclose = finish; finish(); }; };
+  });
+  await close();
+  await page.goBack();
+  await page.waitForFunction(id => document.querySelector("#transport audio")?.src.endsWith(id + ".wav"), list[1].id);
+  await page.waitForFunction(() => !!window.finishClose);
+  await page.evaluate(() => window.finishClose());
+  assert(await audio.evaluate((a,id) => a.src.endsWith(id + ".wav"),list[1].id), "Late close must not release the next session");
+  // Also run the native browser order with no interception.
+  await waitTime(0);
+  assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+  await scope(list[0].id);
+  await page.locator("#content .jump").first().click();
+  await waitPlaying(0);
   await close();
   await page.goBack();
   await page.waitForFunction(id => document.querySelector("#transport audio")?.src.endsWith(id + ".wav"), list[1].id);
   await waitTime(0);
+  assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+
+  // Back also works directly from an open, playing drawer.
+  await scope(list[0].id);
+  await page.locator("#content .jump").first().click();
+  await waitPlaying(0);
+  await page.goBack();
+  await page.waitForFunction(id => document.querySelector("#transport audio")?.src.endsWith(id + ".wav"), list[1].id);
+  await waitTime(0);
+  assert(await page.locator("#drawer").isHidden());
+  assert(await page.locator("#listenBar").isVisible());
   assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
 
   // Selecting text should neither start playback nor open a reader.
