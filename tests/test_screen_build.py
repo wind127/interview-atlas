@@ -217,6 +217,27 @@ class ScreenBuild(unittest.TestCase):
         self.build("second", "--screen", "--video-root", self.src, legacy=legacy)
         self.scan.assert_called_once()
 
+    def test_legacy_scope_compares_canonical_paths_in_both_directions(self):
+        legacy = self.base / "old"
+        db = fictional(legacy)
+        db["reviews"][0]["src"] = self.video.as_uri()
+        save(legacy / "我的面试档案.html", '<script type="application/json" id="knowledge">'
+             + json.dumps(db) + "</script>")
+        # Model alternate spellings after the regular-file and URI checks.
+        # Windows TEMP can have a short alias for an ancestor of both roots.
+        sibling = self.base / "sibling"
+        sibling.mkdir()
+        alias = sibling / ".." / self.src.name / self.video.name
+        with patch("interview_atlas.screens.resolve_video", return_value=alias):
+            self.build("inside", "--screen", "--video-root", self.src, legacy=legacy)
+            self.scan.assert_called_once()
+        self.scan.reset_mock()
+        outside = self.src / ".." / sibling.name / self.video.name
+        outside.write_bytes(b"unrelated synthetic video")
+        with patch("interview_atlas.screens.resolve_video", return_value=outside):
+            self.build("outside", "--screen", "--video-root", self.src, legacy=legacy)
+            self.scan.assert_not_called()
+
     def test_unknown_duration_still_reuses_screen_times_and_exports(self):
         with patch("interview_atlas.sources._seconds", return_value=0), \
                 patch("interview_atlas.__main__._seconds", return_value=0):

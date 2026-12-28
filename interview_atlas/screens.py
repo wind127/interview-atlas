@@ -71,8 +71,11 @@ class Screen:
         manual = session["method"] == "edited"
         cards = session["cards"]
         video = resolve_video(session.get("video"), Path()) if self.enabled else None
-        if video and "legacyId" in session and not any(video.is_relative_to(d) for d in self.roots):
-            video = None
+        if video and "legacyId" in session:
+            # resolve_video has already rejected links and reparse points.
+            # Expand Windows short names just as _local does for the allowed roots.
+            canonical = video.resolve(strict=True)
+            video = canonical if any(canonical.is_relative_to(d) for d in self.roots) else None
         if self.enabled and not video and "legacyId" in session:
             self.skipped += 1
         if not video and not history:
