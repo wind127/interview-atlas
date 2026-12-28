@@ -83,7 +83,7 @@ class Migration(unittest.TestCase):
         data = payload(self.dest)
         s, = data["sessions"]
         self.assertEqual((s["date"], s["duration"]), ("2025-01-03", 19.5))
-        self.assertEqual(s["video"], (self.source / "garden.mp4").as_uri())
+        self.assertEqual(s["video"], (self.source / "garden.mp4").resolve(strict=True).as_uri())
         self.assertEqual(s["cards"][0]["tag"], "availability")
         self.assertEqual(s["cards"][0]["topic"], "Reservations")
         self.assertEqual(s["segments"][1]["end"], 11.125)
