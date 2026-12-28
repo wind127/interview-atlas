@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -47,15 +48,33 @@ def read_edits(path: Path | None) -> dict:
         raise ValueError("Choose the edits JSON exported by Interview Atlas.")
     reviews = {}
     for item in data["reviews"]:
-        if not isinstance(item, dict) or set(item) != {"id", "revision", "summary", "cards"}:
+        if not isinstance(item, dict) or set(item) - {"screen"} != {"id", "revision", "summary", "cards"}:
             raise ValueError("Invalid edited review fields.")
         uid = item["id"]
         if (not isinstance(uid, str) or not re.fullmatch("[a-f0-9]{12}", uid)
                 or uid in reviews or not isinstance(item["revision"], str)
                 or not re.fullmatch("[a-f0-9]{64}", item["revision"])):
             raise ValueError("Invalid or duplicate session identifier or revision.")
+        if "screen" in item:
+            meta = item["screen"]
+            if (not isinstance(meta, dict) or set(meta) != {"key", "seen", "source", "span"}
+                    or type(meta["span"]) not in (int, float)
+                    or not 0 <= meta["span"] < math.inf
+                    or not isinstance(meta["seen"], list)
+                    or not all(isinstance(x, str) and re.fullmatch("[a-f0-9]{64}", x)
+                               for x in [meta["key"], meta["source"], *meta["seen"]])):
+                raise ValueError("Invalid screen review metadata.")
         reviews[uid] = item
     return reviews
+
+
+def review_limit(session):
+    """Only media-backed reviews may refer to the tail after the last subtitle."""
+    if "legacyId" in session:
+        return session["duration"]
+    if session.get("video"):
+        return max(session["duration"], max(r["end"] for r in session["segments"]))
+    return None
 
 
 def apply_edit(session: dict, edit: dict):
@@ -64,7 +83,7 @@ def apply_edit(session: dict, edit: dict):
     # Old cards can point into the audio tail after the final subtitle.
     reviewed = validate_review(
         {k: edit[k] for k in ("summary", "cards")}, session["segments"],
-        media_duration=session["duration"] if "legacyId" in session else None,
+        media_duration=review_limit(session),
     )
     session.update(reviewed, method="edited", edited=True)
 

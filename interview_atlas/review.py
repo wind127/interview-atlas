@@ -34,10 +34,10 @@ def _category(value):
     return value
 
 
-def read_review(path: Path, segments: list[dict]) -> dict:
+def read_review(path: Path, segments: list[dict], *, media_duration=None) -> dict:
     """Load explicit cards. Untimed transcripts use zero for every timestamp."""
     review = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=_unique)
-    return validate_review(review, segments)
+    return validate_review(review, segments, media_duration=media_duration)
 
 
 def validate_review(review: dict, segments: list[dict], *, media_duration: float | None = None) -> dict:
@@ -63,13 +63,20 @@ def validate_review(review: dict, segments: list[dict], *, media_duration: float
         duration = max((segment["end"] for segment in segments), default=0)
     fields = {"t", "q", "a", "category", "topic"}
     for n, card in enumerate(review["cards"], 1):
-        if not isinstance(card, dict) or card.keys() - (fields | {"note", "mastery", "sourceRef"}) or fields - card.keys():
-            raise ValueError(f"Card {n} needs t, q, a, category and topic. Optional fields are note, mastery and sourceRef.")
+        if not isinstance(card, dict) or card.keys() - (fields | {"note", "mastery", "sourceRef", "screenKind", "screenTime"}) or fields - card.keys():
+            raise ValueError(f"Card {n} needs t, q, a, category and topic. Optional fields are note, mastery, sourceRef, screenKind and screenTime.")
+        if "screenKind" in card and card["screenKind"] not in ("algorithm", "ai-coding"):
+            raise ValueError(f"Card {n} has an unknown screen exercise type.")
         if card.get("mastery", "unknown") not in ("unknown", "practice", "confident"):
             raise ValueError(f"Card {n} needs mastery unknown, practice or confident.")
         t = card["t"]
         if type(t) not in (int, float) or not 0 <= t <= duration or not math.isfinite(t):
             raise ValueError(f"Card {n} needs a timestamp in seconds within the transcript")
+        if "screenTime" in card:
+            sample = card["screenTime"]
+            if ("screenKind" not in card or type(sample) not in (int, float)
+                    or not 0 <= sample <= duration or not math.isfinite(sample)):
+                raise ValueError(f"Card {n} has an invalid screen timestamp.")
         if "sourceRef" in card and not valid_source(card["sourceRef"], t, segments):
             raise ValueError(f"Card {n} has a sourceRef that does not match this transcript and time.")
         for key in ("q", "a", "topic"):

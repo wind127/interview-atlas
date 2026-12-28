@@ -13,6 +13,7 @@ import re
 
 from .coaching import SLOTS, drill
 from .anchors import source_suffix
+from .screens import unanswered
 
 
 def replay_seconds(value):
@@ -596,6 +597,9 @@ def session_review(session: dict) -> str:
         lines.append(f"### {row.index + 1}. {_md(_short(_question(row)))}")
         topic = " · " + _md(row.topic) if _norm(row.topic) != _norm(row.q) else ""
         lines.append(row.ref(local_zh) + topic)
+        if unanswered(row.card):
+            lines += [_md(row.q), _md(row.a), _md(row.note)]
+            continue
         fields = [("原问", "Original question", row.q), ("原答", "Original answer", row.a),
                   ("题意与答题顺序", "Focus and outline", outline), ("复练重点", "Practice focus", reason),
                   ("核实建议", "What to verify", check), ("试着这样答", "Try saying", rewrite),
@@ -618,11 +622,17 @@ def analyze(sessions: list[dict]) -> dict:
     for row in rows:
         groups[_topic_key(row)].append(row)
     ranked = sorted(groups.values(), key=lambda g: (-_count(g), -len(g)))
-    issues = _top_issues(ranked)
+    # Count visible questions, but never treat an OCR placeholder as an answer.
+    answered = [r for r in rows if not unanswered(r.card)]
+    answered_groups = [[r for r in group if not unanswered(r.card)] for group in ranked]
+    answered_groups = [group for group in answered_groups if group]
+    issues = _top_issues(answered_groups)
     reports = []
 
     def add(key, title, description, lines):
         empty = "尚无问答卡片。先核对逐字稿并补录问答。" if zh else "No cards yet. Review the transcript and add a question and answer."
+        if key != "frequency" and rows and not answered:
+            lines = ["请先为画面题补充回答。" if zh else "Add answers to the screen exercises first."]
         reports.append(dict(key=key, title=title, description=description, text="\n\n".join(lines) if rows else empty))
 
     add("frequency", "高频问题" if zh else "Recurring questions",
@@ -636,9 +646,9 @@ def analyze(sessions: list[dict]) -> dict:
     add("expression", "表达与改写" if zh else "Answer rehearsal",
         "复述示例摘选、重排原句。〔〕内是待补内容，计时仅供练习。" if zh else
         "Examples select and reorder your own sentences. Fill the 〔prompts〕 with verified details. Timings are practice targets.",
-        _expression(rows, zh))
+        _expression(answered, zh))
     add("timeline", "同题成长轨迹" if zh else "How answers changed",
         "比较同题最早与最近的有日期回答。新增内容需要回听核实。" if zh else
         "Compare the first and last dated answers. Check new details against the source.",
-        _timeline(ranked, zh))
+        _timeline(answered_groups, zh))
     return dict(featured=_featured(issues[0], zh) if issues else None, reports=reports)

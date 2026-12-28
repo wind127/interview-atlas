@@ -25,20 +25,62 @@ my-interviews/
 - Write one utterance per line in UTF-8 TXT. Optional timing looks like `[00:00:05–00:00:09] Q: What changed?`. For SRT and VTT, keep a blank line between cues. Untimed text has no precise seek point. Strict label mode pairs adjacent lines only. Automatic extraction uses question cues, speaker changes and pauses. It can miss exchanges or assign a turn to the wrong person. Categories are keyword guesses.
 - TXT 用 UTF-8 编码，每行一次发言，也支持上面的时间范围。SRT 和 VTT 各段之间留空行。无时间文字无法精确跳转。严格模式要求问答标签相邻。自动模式结合问句、说话人和停顿推断边界，可能遗漏或误认发言者。自动分类仅依据关键词。
 
+## Screen OCR
+
+Use a dedicated folder of recordings. Choose one of these commands and a new output folder. All recognition runs locally. Install FFmpeg or the `audio` extra, plus one local OCR engine. A silent video needs only the first option.
+
+请把录屏放在单独的本机目录。以下命令任选一条，输出到新目录。先装 FFmpeg 或项目的 `audio` 扩展，再准备一种本机 OCR 引擎。无音轨录屏可直接使用第一条命令。
+
+```sh
+python -m interview_atlas build ../recordings -o ../screen-bank --screen-only --screen-interval 2
+python -m interview_atlas build ../recordings -o ../full-bank --screen --offline
+python -m interview_atlas migrate ../old-archive -o ../screen-migration --screen --video-root ../recordings
+```
+
+- **Screen only / 只读画面**. `--screen-only` skips new audio extraction and speech recognition. Matching transcripts are still read. Without one, the transcript shows a single status line. For a mix of audio-only and video files use `--screen`.
+  只读画面时仍会使用同名转写。没有转写时，逐字稿只显示一行处理说明。输入包含纯音频文件时，请用 `--screen`。
+- **Audio and screen / 音频与画面**. `--screen` adds visual exercises after the usual transcript, model or reviewed cards. Without paired text, install the speech extra and prepare a local Whisper model before using `--offline`. OCR text stays out of model requests.
+  普通建库时，画面题会补入原有问答和手工复盘。没有同名文字时，离线运行需要预装语音依赖并备好本地模型。OCR 文字不会发给语音模型或 Ollama。
+- **Migration / 迁移**. Original recordings must still exist. Only local video links inside the legacy folder or the additional `--video-root` directory are scanned. A skipped count includes missing and out-of-scope links. This option does not search by filename. Historical files and counts keep their original meaning. Include the full `--add` set on subsequent migrations.
+  迁移时默认只识别旧档案目录内的视频链接。若旧库指向外部录屏，用 `--video-root` 指定允许扫描的目录。缺失、超出范围的链接会跳过并计数，不按文件名猜测。原始快照、历史统计与旧音频不变，再次迁移时带上完整的 `--add` 目录。
+
+| Option · 选项 | Behavior · 行为 |
+| --- | --- |
+| `--screen-interval 2` | Sample every two seconds. Default 5, range 0.1–3600. For brief pages try 1 second. Sampling can miss short prompts. · 每两秒取样一次，默认五秒。短暂出现的题目可能漏掉，可缩短为一秒。 |
+| `--screen-crop 40,80,900,600` | Limit OCR to a rectangle in source pixels, left, top, width, height. It must fit every scanned recording. · 裁剪范围依次为距左、距上、宽、高，单位为像素。应适合每个视频，优先排除聊天栏。 |
+| `--ocr-engine auto` | Tries Windows OCR first, then Tesseract on startup failure. Force `windows` or `tesseract` for repeatable results. · 优先尝试 Windows OCR，启动失败再尝试 Tesseract，可显式指定。 |
+| `--ocr-language chi_sim+eng` | Windows PowerShell with an installed Windows OCR pack uses the first available requested language. Tesseract on PATH needs all requested packs. Check `tesseract --list-langs`. · Windows 选择首个可用的指定语言，Tesseract 需要所有指定语言包。默认自动选择，英文录屏可单独指定 `eng`。 |
+
+**Review the result / 核对结果**
+
+A synthetic slide reading “Given a list of cube sizes, return the total volume” becomes a coding card with the visible example and sample time. An instruction to use an AI assistant to build a garden planner becomes an AI Coding card. In **Question bank → Coding**, filter by the OCR tag. **View screen** links to the original file at the sampled time. Seeking depends on the browser and video codec. The question remains searchable without that file. Unanswered screen tasks count toward question frequency and stay out of answer rewrites until you add an answer.
+
+例如，给出一组立方体边长、要求计算总体积的题面会生成算法题卡。要求用 AI 编程助手实现园艺规划器的题面会生成 AI Coding 题卡。进入 **题库 → 算法与编码**，按 OCR 标签筛选。点击 **看画面** 回到取样时间。跳转精度取决于浏览器和视频编码，原视频移走后仍能搜索题干。未作答的画面题计入题频，补入回答后才参与回答改写。
+
+Drafts use rules for Chinese and English prompts. Check signs, bounds, symbols, examples and the distinction between requirements and actual output. A nearby spoken instruction can inform classification. This does not recover every problem or prove that code ran. Frames pass through memory. The archive, edits and checkpoints contain private text and may include unrelated on-screen content. Crop before processing, review before sharing and keep all generated data outside repositories.
+
+提取器用中英文规则识别题干，结合邻近口述辅助分类。请校对正负号、边界、样例和运行结果。系统可能漏题或误判，无法据此确认代码已通过。画面通过内存传递。题库、修改文件和缓存仍可能包含私人文字或无关屏幕内容，建议先裁剪，再核对，并把所有输出留在仓库之外。
+
+For another run, keep the same screen flags and add `--reuse ../screen-bank` or use a dedicated build cache from the start. Export edits JSON after manual changes and pass it with `--edits`. A matching scan reuses even a zero-result review. Changed sampling settings trigger a fresh scan. An edited session keeps its corrections and skips previously seen wording. OCR variants can still produce new drafts. After changing an installed engine or language pack under the same name, start a fresh output without reuse to reassess unedited sessions.
+
+重复运行时保留原有画面选项，增加 `--reuse ../screen-bank`，或从第一次建库起使用独立缓存。手工修改后请导出修改 JSON 并用 `--edits` 导入。扫描条件一致时，零结果也可复用。修改取样参数会重新扫描。已编辑的场次保留校订并跳过见过的题干，识别文字变化仍可能产生新草稿。原地替换同名 OCR 引擎或语言包后，若要重扫未编辑的场次，请在全新目录中构建并省略复用选项。
+
 ## Review · 复盘校订
 
-Use [sample.review.json](../examples/sample.review.json) as a template. A review file overrides automatic extraction, even when `cards` is empty. A matching browser edit can explicitly replace its cards and summary. A generated empty `.draft.json` is ignored until filled in and renamed to `.review.json`.
+Use [sample.review.json](../examples/sample.review.json) as a template. A review file overrides automatic transcript extraction, even when `cards` is empty. A matching browser edit can explicitly replace its cards and summary. A generated empty `.draft.json` is ignored until filled in and renamed to `.review.json`.
 
-以[中文样例](../examples/sample.review.json)为模板。正式复盘文件会覆盖自动提取，哪怕 `cards` 为空。来源匹配的网页修改可以替换其中的卡片和摘要。未识别出问答时生成的 `.draft.json` 仅作模板，填写后改为 `.review.json` 才会生效。
+以[中文样例](../examples/sample.review.json)为模板。正式复盘文件会覆盖从逐字稿自动提取的问答，哪怕 `cards` 为空。来源匹配的网页修改可以替换其中的卡片和摘要。未识别出问答时生成的 `.draft.json` 仅作模板，填写后改为 `.review.json` 才会生效。
 
 | Field | Meaning · 含义 |
 | --- | --- |
 | `name`, `date`, `summary` | Optional title, ISO date and review summary · 可选标题、日期和总结 |
 | `cards` | Required array · 必填数组 |
-| `t` | Question start in seconds within the transcript, 0 for untimed text · 问题起点秒数，无时间填 0 |
+| `t` | Start in seconds within the video or transcript, 0 for untimed text alone · 视频或逐字稿内的起点秒数，只有无时间文本时填 0 |
 | `q`, `a` | Question and answer · 问题和回答 |
 | `topic` | Exact cross-session grouping label · 跨场归组需完全相同 |
 | `category` | `fundamentals` / `projects` / `coding` / `scenarios` / `behavioral` |
+| `screenTime` | When a spoken turn matches an exercise, its audio keeps its own time. This optional field links to the screen sample. · 口述和画面匹配时，保留原回听时间，另存取样秒数。 |
+| `screenKind` | Optional OCR provenance, `algorithm` or `ai-coding` · 可选画面题来源类型 |
 | `note` | Optional practice suggestion · 可选复练建议 |
 | `mastery` | Optional self-rating of `unknown`, `practice` or `confident` · 可选掌握情况 |
 
@@ -50,9 +92,9 @@ For playback after editing, find the ID in `01-sources/manifest.json`. Copy its 
 
 ### Browser edits · 网页校订
 
-The pencil edits a single card. In Sessions, add a card, edit the summary or open the transcript and start a card from a selected line. Time is measured in seconds from the recording start, including fractions. A transcript without timestamps uses zero. You can remove a card after confirmation without removing the underlying transcript.
+The pencil edits a single card. In Sessions, add a card, edit the summary or open the transcript and start a card from a selected line. Time is measured in seconds from the recording start, including fractions. Untimed text without video uses zero. You can remove a card after confirmation without removing the underlying transcript.
 
-点击铅笔可修改一张卡片。进入“场次”可新增卡片、编辑总结，或打开转写并用选中的一行建卡。时间从录制开始按秒计算，支持小数。无时间戳时固定为零。删除卡片需要再次确认，原始转写会保留。
+点击铅笔可修改一张卡片。进入“场次”可新增卡片、编辑总结，或打开转写并用选中的一行建卡。时间从录制开始按秒计算，支持小数。没有视频且无时间戳时固定为零。删除卡片需要再次确认，原始转写会保留。
 
 Applying a change updates the page in memory. Export before closing or refreshing. The edited HTML carries all sessions, including transcripts and prior manual edits. It uses the existing relative audio links. The edits JSON carries each edited session's complete summary and card list, including intentional empty lists. It does not include the audio or full transcript. Both files can contain sensitive material.
 

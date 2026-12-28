@@ -24,7 +24,7 @@ Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html`. The overview hig
 
 The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Switch the interface between English and 简体中文. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
 
-## Review a round in 0.4.5
+## Review a round in 0.4.6
 
 - **Find the exact moment.** Filter the question bank by session or original tag. Switch between matching cards and transcript lines, then jump to the audio. The density strip shows where speech was transcribed and marks each question. Minimize playback to keep listening while you browse.
 - **Rehearse each answer.** Open a session review for the original exchange, an outline, a suggested rewrite and a follow-up for every extracted card. Brackets mark details to supply or verify. Return from practice to your filtered list.
@@ -35,6 +35,19 @@ When two questions start together or a transcript has no timestamps, the reader 
 Search from the home page or open search and playback in a new tab. Choose **Read multiple** to scan answers side by side with their sources. Use **Current clip** to bookmark a timestamp. Keep downloaded Markdown beside the reader for working links. The five panels are readable with JavaScript off. New boards print a clean copy by default. Imported boards include attached marks by default. Choose a clean copy before sharing. Panel comments stay off the printout.
 
 When a timestamp falls between two lines, the reader shows the next line without highlighting it early. Read a different passage in the same interview while audio continues, then turn following back on. The transcript view offers 40-line pages, batches of 100 or an entire selected session.
+
+## Extract coding exercises from screen shares
+
+If the interviewer shows a problem without reading it aloud, use local OCR to add the visible prompt, examples and constraints to **Question bank → Coding**. Filter by **OCR · Algorithm** or **OCR · AI Coding**. Each draft links back to the original video. Check the symbols before practicing.
+
+Install Windows OCR with the appropriate language pack, or Tesseract with local language data on PATH. With system FFmpeg you can skip the first command. Use a dedicated folder of videos.
+
+```sh
+python -m pip install ".[audio]"
+python -m interview_atlas build ../recordings --screen-only -o ../screen-bank
+```
+
+Open `../screen-bank/index.html#bankA`. This mode works with silent recordings and skips speech recognition. Use `--screen` with the regular audio workflow or migration to include both sources. No screenshots are saved. Drafts may include private text or miss a short-lived prompt. See [crop, languages, migration and reuse](docs/guide.md#screen-ocr).
 
 ## Import a legacy archive
 

@@ -13,6 +13,7 @@ from statistics import median
 from urllib.parse import quote
 
 from .review import CATEGORIES
+from .screens import unanswered
 from .anchors import bind_sources, source_suffix
 from .static_board import static_board
 from .analysis import analyze, enrich, replay_seconds, session_review
@@ -107,7 +108,7 @@ def _transcript(folder: Path, s: dict):
         _write(txt, "\n".join(f"[{_time(r['start'], True)} – {_time(r['end'], True)}] {r['text']}"
                               for r in rows))
     review = {k: s[k] for k in ("name", "date", "summary", "cards") if s[k]}
-    review["cards"] = [{k: c[k] for k in ("t", "topic", "q", "a", "category", "note", "mastery", "sourceRef") if k in c}
+    review["cards"] = [{k: c[k] for k in ("t", "topic", "q", "a", "category", "note", "mastery", "sourceRef", "screenKind", "screenTime") if k in c}
                        for c in s["cards"]]
     # An empty automatic draft must not suppress future label parsing or model runs.
     kind = "review" if s["cards"] or s["method"] in {"sidecar", "edited", "legacy"} else "draft"
@@ -128,8 +129,11 @@ def _reports(out: Path, sessions: list, groups: dict):
         if not s["cards"]:
             gaps.append(f"- [{_md(s['name'])}](../04-reviews/{s['id']}.md) · Check speaker labels.")
             continue
-        sizes = [len("".join(c["a"].split())) for c in s["cards"]]
-        longest = s["cards"][sizes.index(max(sizes))]
+        answered = [c for c in s["cards"] if not unanswered(c)]
+        if not answered:
+            continue
+        sizes = [len("".join(c["a"].split())) for c in answered]
+        longest = answered[sizes.index(max(sizes))]
         expression.append(f"| {_md(s['name'])} | {len(sizes)} | {median(sizes):g} | "
                           f"{max(sizes)} · {_link(s, longest['t'], longest)} |")
     rank = sorted(groups, key=lambda k: (-len({s["id"] for s, _ in groups[k]}),
@@ -141,7 +145,7 @@ def _reports(out: Path, sessions: list, groups: dict):
         notes = [f"- {_source(s, c)} · {_md(c['note'])}" for s, c in pairs if c["note"]]
         if notes:
             gaps += [f"\n## {topic}\n", *notes]
-        dated = [(s, c) for s, c in pairs if s["date"]]
+        dated = [(s, c) for s, c in pairs if s["date"] and not unanswered(c)]
         if len({s["id"] for s, _ in dated}) > 1:
             timeline.append(f"## {topic}")
             for s, c in dated:
@@ -379,6 +383,10 @@ def export(root: Path, sessions: list[dict], history=None):
         (root / directory).mkdir(exist_ok=True)
     manifest, groups, banks = [], defaultdict(list), defaultdict(list)
     for s in sessions:
+        for card in s["cards"]:
+            if card.get("screenKind") and "legacyKey" not in card:
+                kind = "AI Coding" if card["screenKind"] == "ai-coding" else "Algorithm · 算法题"
+                card["tag"] = "OCR · " + kind
         bind_sources(s)
         enrich(s)
         uid = s["id"]

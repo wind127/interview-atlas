@@ -13,11 +13,12 @@ from datetime import date
 from pathlib import Path
 
 from . import __version__, legacy
-from .sources import source_info
+from .screens import Screen, VIDEO_ONLY
+from .sources import source_info, resolve_video, _VIDEO, _seconds
 from .archive import export
 from .analysis import refresh_drafts
 from .demo import demo_sessions
-from .incremental import Store, apply_edit, digest, file_hash, read_edits
+from .incremental import Store, apply_edit, digest, file_hash, read_edits, review_limit
 from .ingest import prepare_media, read_transcript, transcribe_audio
 from .review import infer_review, model_review, read_review, validate_review
 
@@ -88,7 +89,10 @@ def _fingerprints(files: dict) -> dict:
 
 
 def _load_source(args, files, marks, previous, old, audio, counts):
-    media_key = digest(["aac-1", marks["media"]]) if audio else None
+    media_key = digest(["aac-1", marks["media"]]) if "media" in files else None
+    if media_key and not audio and "text" not in files:
+        return media_key, digest(["screen-only", media_key]), [
+            dict(start=0, end=0, text=VIDEO_ONLY)]
     if "text" in files:
         text_key = digest(["text-1", marks["text"]])
     else:
@@ -115,11 +119,12 @@ def _load_source(args, files, marks, previous, old, audio, counts):
 
 def _review(args, files, session, old, edits, counts):
     uid, rows = session["id"], session["segments"]
+    limit = review_limit(session)
     # A new manual edit or an inherited, source-matched edit wins over automation.
     same = old.get("revision") == session["revision"]
     if uid in edits:
         if "review" in files:
-            session.update(read_review(files["review"], rows))
+            session.update(read_review(files["review"], rows, media_duration=limit))
         apply_edit(session, edits[uid])
         counts["applied"] += 1
         return
@@ -128,12 +133,12 @@ def _review(args, files, session, old, edits, counts):
               file=sys.stderr)
         counts["stale"] += 1
     if same and (old["method"] == "edited" or old["review_key"] == session["review_key"]):
-        session.update(validate_review(old["review"], rows), method=old["method"],
+        session.update(validate_review(old["review"], rows, media_duration=limit), method=old["method"],
                        edited=old["method"] == "edited")
         counts["reviews"] += 1
     elif "review" in files:
-        session.update(read_review(files["review"], rows), method="sidecar")
-    elif args.ollama:
+        session.update(read_review(files["review"], rows, media_duration=limit), method="sidecar")
+    elif args.ollama and not (args.screen_only and "text" not in files):
         session.update(validate_review(model_review(rows, args.ollama), rows), method="ollama")
     else:
         session.update(validate_review(infer_review(rows, mode=args.extract), rows))
@@ -162,7 +167,7 @@ def input_ids(groups):
     return [hashlib.sha256(key.encode("utf-8")).hexdigest()[:12] for key, _ in groups]
 
 
-def collect(args, root: Path, out: Path, edits, counts, previous, cache, *, groups=None):
+def collect(args, root: Path, out: Path, edits, counts, previous, cache, screen, *, groups=None):
     sessions = []
     groups = discover(root) if groups is None else groups
     ids = input_ids(groups)
@@ -173,7 +178,11 @@ def collect(args, root: Path, out: Path, edits, counts, previous, cache, *, grou
         print(f"Reading session {i}/{len(groups)} [{uid}]", file=sys.stderr, flush=True)
         old = previous.load(uid) if previous else {}
         marks = _fingerprints(files)
-        relative = f"02-audio/{uid}.m4a" if "media" in files else None
+        media = files.get("media")
+        video = media and media.suffix.lower() in _VIDEO
+        if screen.enabled and video and not resolve_video(str(media), root):
+            raise ValueError("Screen OCR needs a supported, regular local video.")
+        relative = f"02-audio/{uid}.m4a" if media and not (screen.only and video) else None
         audio = out / relative if relative else None
         media_key, text_key, segments = _load_source(
             args, files, marks, previous, old, audio, counts)
@@ -183,11 +192,20 @@ def collect(args, root: Path, out: Path, edits, counts, previous, cache, *, grou
         session = dict(id=uid, name=key, source=key, date=_date_from(key.rsplit("/", 1)[-1]),
                        segments=segments, audio=relative, edited=False, revision=revision,
                        review_key=digest(["cards-4", strategy, args.ollama, text_key]))
-        session.update(source_info(files.get("media"), audio, segments))
+        session.update(source_info(media, audio, segments))
+        if video and (screen.enabled or old.get("screen") or uid in edits):
+            # A video can outlast its audio and subtitles, or lack a duration header.
+            probed = _seconds(media)
+            prior = edits.get(uid, old).get("screen", {})
+            if not probed and prior.get("source") == marks["media"][1]:
+                probed = prior["span"]
+            session["duration"] = max(session["duration"], probed)
         _review(args, files, session, old, edits, counts)
         if not args.ollama:
             refresh_drafts(session, strategy, old if old.get("revision") == revision else {})
+        metadata = screen.merge(session, old, edits.get(uid), marks["media"][1] if video else None)
         state = _record(session, media_key, text_key, audio)
+        state.update(metadata)
         if session.get("autoNotes"):
             state["autoNotes"] = session["autoNotes"]
         archive.save(state)
@@ -258,6 +276,15 @@ def build(args):
         else:
             _separate(paths)
     groups = discover(root) if root else []
+    screen = None
+    if args.command != "demo":
+        video_root = _local(args.video_root) if getattr(args, "video_root", None) else None
+        if video_root and not video_root.is_dir():
+            raise ValueError("--video-root must be a local directory.")
+        screen = Screen(args, original, video_root)
+        if screen.only and any("media" in files and files["media"].suffix.lower() not in _VIDEO
+                               for _, files in groups):
+            raise ValueError("Use --screen for a folder containing audio-only files.")
     if original and previous:
         # Check IDs, not totals. A rename and a missing input can cancel out.
         # Do this before copying the snapshot or starting transcription.
@@ -278,13 +305,13 @@ def build(args):
         (stage / "02-audio").mkdir()
         history, sessions = None, []
         if original:
-            sessions, history = legacy.migrate(original, entry, stage, edits, previous, counts)
+            sessions, history = legacy.migrate(original, entry, stage, edits, previous, counts, screen)
             imported = {s["id"] for s in sessions}
             edits = {k: v for k, v in edits.items() if k not in imported}
             if not root:
                 _check_ids([], edits)
         if root:
-            sessions.extend(collect(args, root, stage, edits, counts, previous, cache, groups=groups))
+            sessions.extend(collect(args, root, stage, edits, counts, previous, cache, screen, groups=groups))
         if args.command == "demo":
             sessions = _demo(edits, counts)
         _check_ids([s["id"] for s in sessions], {})
@@ -299,6 +326,8 @@ def build(args):
     print(f"{len(sessions)} {unit}, {total} {card_unit}")
     if previous:
         print("Reused: {audio} audio, {transcripts} transcripts, {reviews} reviews".format(**counts))
+    if screen:
+        screen.report()
     if counts["applied"]:
         print("Imported edits for {applied} session(s).".format(**counts))
     if counts["stale"]:
@@ -319,6 +348,8 @@ def main(argv=None):
     migration = sub.add_parser("migrate", help="Preserve a complete legacy folder and import its reviews.")
     migration.add_argument("legacy", type=Path, help="Legacy archive directory or HTML entry file.")
     migration.add_argument("--add", type=Path, dest="input", help="All additions, including previous ones.")
+    migration.add_argument("--video-root", type=Path,
+                           help="Also allow scanning original video links under this local folder.")
     migration.add_argument("--allow-omissions", action="store_true",
                            help="Allow a migration to exclude sessions present in --reuse.")
     check = sub.add_parser("verify", help="Verify the legacy backup and report reader transcript differences.")
@@ -356,6 +387,16 @@ def _options(job, *, allow_cache):
     job.add_argument("--device", default="cpu", choices=("cpu", "cuda", "auto"))
     job.add_argument("--language", help="Speech language code, e.g. zh or en. Default: detect.")
     job.add_argument("--offline", action="store_true", help="Require cached or local Whisper weights.")
+    vision = job.add_mutually_exclusive_group()
+    vision.add_argument("--screen", action="store_true",
+                        help="Add coding tasks from local video frames to the normal review.")
+    vision.add_argument("--screen-only", action="store_true",
+                        help="Read video frames without extracting new audio or running Whisper.")
+    job.add_argument("--screen-interval", type=float, metavar="SECONDS",
+                     help="Sample every N seconds (default: 5).")
+    job.add_argument("--screen-crop", metavar="X,Y,W,H", help="Read a rectangle in source pixels.")
+    job.add_argument("--ocr-engine", choices=("auto", "windows", "tesseract"))
+    job.add_argument("--ocr-language", metavar="CODES", help="Local OCR languages, e.g. chi_sim+eng.")
     review = job.add_mutually_exclusive_group()
     review.add_argument("--extract", choices=("auto", "labels"), default="auto",
                         help="Draft likely exchanges or accept strict labelled pairs only.")

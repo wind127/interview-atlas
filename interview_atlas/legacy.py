@@ -510,7 +510,7 @@ def _session(item, review, root, out, data, ids, stats):
                                  segments, audio_hash, cards]))
 
 
-def migrate(source, entry, out, edits, previous, counts):
+def migrate(source, entry, out, edits, previous, counts, screen=None):
     try:
         data, items, page = _load(source, entry)
         ids = {item["id"]: digest(["legacy", item["id"]])[:12] for item in items}
@@ -543,10 +543,11 @@ def migrate(source, entry, out, edits, previous, counts):
                     _fail("legacy sources changed since manual edits. Check the prior archive.")
                 _legacy_edit(s, dict(old["review"], revision=old["revision"]))
                 counts["reviews"] += 1
+            metadata = screen.merge(s, old, edits.get(uid)) if screen else {}
             review = {"summary": s["summary"], "cards": [
                 {k: v for k, v in c.items() if k not in ("group", "tag")} for c in s["cards"]]}
             store.save(dict(id=uid, revision=s["revision"], method=s["method"], review_key="legacy",
-                            segments=s["segments"], review=review))
+                            segments=s["segments"], review=review, **metadata))
         stats.pop("_refs")
         board = _board(source, ids, refs, stats)
         checklist = _worksheet(source, ids, refs, stats)

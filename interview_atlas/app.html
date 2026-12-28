@@ -127,7 +127,7 @@ h2 {font-size:29px;letter-spacing:-.03em}
 .jump {color:#145b46;background:#edf4eb;gap:6px;white-space:nowrap;font-size:13px;padding:6px 9px;flex:none;border-radius:7px}
 .jump svg {width:16px;height:16px}
 .jump:hover {background:var(--lime);color:#163d33}
-.question {font-size:clamp(18px,1.45vw,24px);letter-spacing:-.018em;font-weight:650;line-height:1.38;color:#173b32}
+.question {white-space:pre-wrap;overflow-wrap:anywhere;font-size:clamp(18px,1.45vw,24px);letter-spacing:-.018em;font-weight:650;line-height:1.38;color:#173b32}
 .caption {gap:6px;font-weight:650;color:var(--grey);font-size:13px;margin:20px 0 6px}
 .caption svg {height:16px;width:16px}
 .answer {font-size:15px;color:#344e47;line-height:1.68;white-space:pre-line;margin:0 0 22px}
@@ -193,7 +193,7 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 .audioError {display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
 .audioError p {width:100%}
 .editTools,.editActions,.exportActions,.modalHeading,.modalFoot,#saveState {display:flex;align-items:center;gap:10px}
-.editTools {flex-shrink:0;gap:5px}
+.editTools {flex-wrap:wrap;gap:5px;max-width:100%}
 .editTools .square {width:32px;height:32px;color:var(--teal)}
 .editTools .square svg {width:17px;height:17px}
 .editActions {flex-wrap:wrap;margin:17px 0 9px;gap:8px 17px}
@@ -912,7 +912,7 @@ function cardLine(c){
   return c.line;
 }
 function timedCard(c){
-  if(c.t>0)return true;
+  if(c.t>0||c.raw.screenKind)return true;
   const i=cardLine(c);
   return i>=0?hasTime(c.session.lines[i]):c.session.timeline.length>0;
 }
@@ -1232,6 +1232,8 @@ editor.oncancel=event=>{event.preventDefault();dismissEditor()};
 function plainCard(c){
   const row={t:c.t,q:c.q,a:c.a,topic:c.topic,category:c.cat,note:c.note};
   if(c.raw.mastery!==undefined)row.mastery=selfRating(c);
+  if(c.raw.screenKind)row.screenKind=c.raw.screenKind;
+  if(c.raw.screenTime!==undefined)row.screenTime=c.raw.screenTime;
   return row;
 }
 function updateSession(s,c){
@@ -1281,7 +1283,7 @@ function openEditor(s,kind,c=null,initial=null){
   }
   if(summary)field('summary',T('Session summary','场次总结'),s.summary,'textarea',7);
   else{
-    const maximum=s.raw.legacyId!=null?s.duration:s.lines.reduce((v,l)=>Math.max(v,l.end),0);
+    const maximum=s.raw.legacyId!=null?s.duration:s.lines.reduce((v,l)=>Math.max(v,l.end),s.video?s.duration:0);
     const t=field('t',T('Time in seconds','起点秒数'),c?.t??initial?.t??0,'input',1,false);
     t.type='number';t.min='0';t.max=String(maximum);t.step='any';t.readOnly=maximum===0;
     if(initial)t.parentElement.append(el('small','',lineLabel(initial.index)+
@@ -1356,11 +1358,13 @@ function cardTools(c){
   const edit=named(btn('square','',()=>openEditor(c.session,'card',c),'pencil'),T('Edit card','编辑卡片'));
   const context=c.session.media&&c.session.lines.length&&timedCard(c)?
     btn('readLink readContext',T('Read transcript','看原文'),()=>openRecord(c.session,c.t,false,cardLine(c))):null;
-  return el('div','editTools',jump(c),context,edit);
+  const video=c.session.video&&c.raw.screenKind
+    ?resource(c.session.video+'#t='+(c.raw.screenTime??c.t),T('View screen','看画面')):null;
+  return el('div','editTools',video&&!c.session.media?null:jump(c),context,video,edit);
 }
 function editedReviews(){
   return sessions.filter(s=>s.raw.edited===true).map(s=>({
-    id:s.id,revision:s.raw.revision,summary:s.summary,cards:s.cards.map(c=>{
+    id:s.id,revision:s.raw.revision,summary:s.summary,...(s.raw.screen?{screen:s.raw.screen}:{}),cards:s.cards.map(c=>{
       const card=plainCard(c);
       if(c.raw.sourceRef)card.sourceRef=c.raw.sourceRef;
       if(typeof c.raw.legacyKey==='string')card.legacyKey=c.raw.legacyKey;
@@ -1449,6 +1453,8 @@ function sourceName(c){
 }
 function response(c){
   const box=el('div','body');
+  if(c.raw.screenKind)box.append(el('div','caption',icon('videos'),
+    T('Screen OCR · Check symbols and examples','画面识题 · 请核对符号与样例')));
   box.append(el('div','caption',icon('answer'),T('Your answer','当时回答')),
     marked('p','answer',c.a||T('No answer recorded.','没有记录回答。')));
   const note=c.note?el('div','coach',el('div','caption',icon('pencil'),T('Next time','下次怎么答')),marked('p','',c.note)):null;

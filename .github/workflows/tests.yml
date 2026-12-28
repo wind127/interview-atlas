@@ -17,6 +17,13 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
+      - name: Read a synthetic silent recording with local OCR
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.13'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg tesseract-ocr tesseract-ocr-eng fonts-dejavu-core
+          python -m pip install Pillow
+          ATLAS_REAL_OCR=tesseract python -m unittest discover -s tests -p test_screen_ocr.py -v
       - run: python -m interview_atlas demo --output ../atlas-demo
       - run: python -m interview_atlas build examples --output ../atlas-example
       - run: python -m pip install .
@@ -28,7 +35,7 @@ jobs:
       matrix:
         include:
           - group: reader
-            suites: browser reader search playback scope navigation
+            suites: browser reader search playback scope navigation screen
           - group: archive
             suites: compat parity migration
           - group: board
