@@ -10,6 +10,7 @@ import re
 from statistics import median
 
 from .review import CATEGORIES
+from .analysis import analyze, session_review
 
 
 def _write(path: Path, content: str):
@@ -49,6 +50,8 @@ def _source(s, c):
 
 def _card(s, c):
     lines = [f"### {_md(c['q'])}", _source(s, c), f"**Answer**  \n{_md(c['a'])}"]
+    if c.get("mastery") and c["mastery"] != "unknown":
+        lines.append("**Self-assessment** · " + c["mastery"])
     if c["note"]:
         lines.append(f"**Practice**  \n{_md(c['note'])}")
     return "\n\n".join(lines)
@@ -69,11 +72,23 @@ def _transcript(folder: Path, s: dict):
                 return f"[{_time(r['start'], True)} – {_time(r['end'], True)}] {r['text']}"
             return r["text"]
         data = "\n".join(line(r) for r in rows)
-    _write(path, data)
+    if s.get("legacyId") is not None:
+        # Migration copied the original SRT verbatim, including its cue precision.
+        path = folder / (s["id"] + ".srt")
+    else:
+        _write(path, data)
+    s["transcript"] = "03-transcripts/" + path.name
+    if not s.get("plain") and path.suffix == ".srt":
+        s["plain"] = f"01-sources/plain/{s['id']}.txt"
+        txt = folder.parent / s["plain"]
+        txt.parent.mkdir(exist_ok=True)
+        _write(txt, "\n".join(f"[{_time(r['start'], True)} – {_time(r['end'], True)}] {r['text']}"
+                              for r in rows))
     review = {k: s[k] for k in ("name", "date", "summary", "cards") if s[k]}
-    review.setdefault("cards", [])
+    review["cards"] = [{k: c[k] for k in ("t", "topic", "q", "a", "category", "note", "mastery") if k in c}
+                       for c in s["cards"]]
     # An empty automatic draft must not suppress future label parsing or model runs.
-    kind = "review" if s["cards"] or s["method"] in {"sidecar", "edited"} else "draft"
+    kind = "review" if s["cards"] or s["method"] in {"sidecar", "edited", "legacy"} else "draft"
     _write(folder / f"{s['id']}.{kind}.json", _json(review))
     return path.name
 
@@ -119,7 +134,7 @@ def _reports(out: Path, sessions: list, groups: dict):
     _write(out / "timeline.md", "\n\n".join(timeline))
 
 
-def export(root: Path, sessions: list[dict]):
+def export(root: Path, sessions: list[dict], history=None):
     for directory in ("01-sources", "02-audio", "03-transcripts", "04-reviews",
                       "05-question-bank", "06-analysis"):
         (root / directory).mkdir(exist_ok=True)
@@ -127,11 +142,19 @@ def export(root: Path, sessions: list[dict]):
     for s in sessions:
         uid = s["id"]
         name = _transcript(root / "03-transcripts", s)
-        manifest.append({k: s[k] for k in ("id", "source", "method", "audio")})
+        manifest.append({k: s.get(k) for k in ("id", "source", "method", "audio", "video",
+                                                "size", "duration", "transcript", "plain")})
         header = [f"# {_md(s['name'])}", f"{s['date'] or 'Undated'} · {s['method']} · "
                   f"[Transcript](../03-transcripts/{name}) · {_link(s, 0)}", _md(s["summary"])]
         if s["audio"]:
             header.append(f"[Audio](../{s['audio']})")
+        if s.get("video"):
+            header.append(f"[Original video]({s['video']})")
+        if s.get("reviewText"):
+            header.extend(["## Original review", s["reviewText"], "## Current question bank"])
+        else:
+            s["reviewText"] = session_review(s)
+            header.extend([s["reviewText"], "## Current question bank"])
         for c in s["cards"]:
             groups[c["topic"]].append((s, c))
             text = _card(s, c)
@@ -145,9 +168,18 @@ def export(root: Path, sessions: list[dict]):
         cards = banks.get(key, ["No cards in this category yet."])
         _write(root / "05-question-bank" / f"{key}.md", "\n\n".join([f"# {key.title()}", *cards]))
     _reports(root / "06-analysis", sessions, groups)
+    insights = analyze(sessions)
+    for report in insights["reports"]:
+        path = root / "06-analysis" / (report["key"] + ".md")
+        _write(path, path.read_text(encoding="utf-8") + "\n---\n\n" + report["text"])
+    if history:
+        originals = root / "06-analysis" / "original"
+        originals.mkdir()
+        for key, report in zip(("frequency", "gaps", "expression", "timeline"), history["reports"]):
+            _write(originals / f"{key}.md", report["text"].replace("](../index.html#", "](../../index.html#"))
     template = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
     data = [{k: v for k, v in s.items() if k not in {"source", "method"}} for s in sessions]
-    payload = _json({"sessions": data}).replace("<", r"\u003c")
+    payload = _json({"sessions": data, "insights": insights, "legacy": history}).replace("<", r"\u003c")
     if template.count("__ATLAS_DATA__") != 1:
         raise RuntimeError("Reader template is missing or ambiguous.")
     _write(root / "index.html", template.replace("__ATLAS_DATA__", payload))

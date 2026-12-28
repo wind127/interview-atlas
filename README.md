@@ -4,7 +4,7 @@
 
 Job seekers with a folder of interview recordings can find a recurring question, compare how they answered across rounds and jump back to the original audio in one offline archive.
 
-![Three fictional interviews compared side by side. The candidate separates median and p95 search latency.](docs/demo.png)
+![Overview of three fictional interviews with a practice prompt comparing median and p95 search latency.](docs/demo.png)
 
 ## Quick start
 
@@ -20,9 +20,20 @@ cd interview-atlas
 python -m interview_atlas demo --output ../atlas-demo
 ```
 
-Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html` in a browser. **Search latency** compares two answers. Select **Compare** to bring in the third. Was the improvement 40% or 60%? Check which percentile the speaker meant. Try **Practice topic** before revealing the answer. Practice text lives in the current page only.
+Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html`. The overview highlights **Search latency**. Was the improvement 40% or 60%? Open **Suggested rewrite** or **Compare answers** and check which percentile the speaker meant. Practice before revealing your earlier answer.
 
-The demo is fictional and text-only. Timestamps show the transcript. With a recording, they also seek the extracted audio. Switch the interface between English and 简体中文 in the navigation.
+The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Switch the interface between English and 简体中文. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
+
+## Import a legacy archive
+
+Have a complete six-folder archive with `我的面试档案.html` and `library.js`? Run these commands outside any shared folder. Replace `../old-archive` with the dedicated archive directory. This format is distinct from an Interview Atlas 0.1 or 0.2 export.
+
+```sh
+python -m interview_atlas migrate ../old-archive -o ../migrated
+python -m interview_atlas verify ../migrated --source ../old-archive
+```
+
+Open `../migrated/index.html`. The manual reports and session notes remain separate from the new analysis. The importer verifies a full copy of the old directory, including extra files, and copies its audio into the new reader. Original videos outside that directory remain at their existing paths. Keep them for playback. [Supported format, storage, additional sessions and verification](docs/guide.md#migration).
 
 ## Use your own material
 
@@ -73,14 +84,14 @@ For long first runs, use `--cache ../private-cache` instead of `--reuse` from th
 
 | Folder | Contents |
 | --- | --- |
-| `01-sources` | Relative source identifiers, processing methods and private reuse records |
+| `01-sources` | Source identifiers, original video links, durations, sizes and private reuse records |
 | `02-audio` | Mono M4A files when media is supplied |
 | `03-transcripts` | Text or subtitles and editable review JSON |
 | `04-reviews` | A Markdown review per session with source links |
 | `05-question-bank` | Fundamentals, projects, coding, scenarios and behavioral questions |
 | `06-analysis` | Topic frequency by distinct session, practice notes, answer lengths and a dated comparison |
 
-The [guide](docs/guide.md) explains how to interpret the counts. There is no automatic hiring score or factual verdict. Keep all six folders together with `index.html` when moving an archive.
+The [guide](docs/guide.md) explains how to interpret the counts. The viewer and manifest can contain absolute local video paths. Keep the entire output private. There is no automatic hiring score or factual verdict. When moving an archive, keep every directory with `index.html`. Links to external videos still depend on their original location.
 
 ## Privacy and contribution
 

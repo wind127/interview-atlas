@@ -61,7 +61,11 @@ def read_edits(path: Path | None) -> dict:
 def apply_edit(session: dict, edit: dict):
     if session["revision"] != edit["revision"]:
         raise ValueError(f"Stale edit for {session['id']}. Check the recording, transcript and review.")
-    reviewed = validate_review({k: edit[k] for k in ("summary", "cards")}, session["segments"])
+    # Old cards can point into the audio tail after the final subtitle.
+    reviewed = validate_review(
+        {k: edit[k] for k in ("summary", "cards")}, session["segments"],
+        media_duration=session["duration"] if "legacyId" in session else None,
+    )
     session.update(reviewed, method="edited", edited=True)
 
 

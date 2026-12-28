@@ -47,6 +47,12 @@ async function check() {
     const answer = "Median dropped. </script><img src=x> & 40%";
     await page.goto(file("first/index.html"));
     const original = await data();
+    assert.equal(await page.locator(".reportTile").count(), 4);
+    assert.equal(await page.locator(".ratings button").count(), 3);
+    await page.locator(".reportTile").first().click();
+    assert(await page.locator("#reader").isVisible());
+    await page.keyboard.press("Escape");
+    await page.locator('#rail [data-mode="topics"]').click();
     await click("Edit card");
     await field("t").fill("99");
     await save();
@@ -56,6 +62,7 @@ async function check() {
     await field("a").fill(answer);
     await field("topic").fill("Measured latency");
     await field("category").selectOption("projects");
+    await field("mastery").selectOption("practice");
     await field("note").fill("Compare p95");
     await save();
     assert.equal(await page.locator("h1").innerText(), "Measured latency");
@@ -84,6 +91,7 @@ async function check() {
     assert(!fs.readFileSync(archive("copy.html"), "utf8").includes("Private practice draft"));
     const changes = JSON.parse(fs.readFileSync(archive("edits.json"), "utf8"));
     assert.equal(changes.reviews.length, 2);
+    assert.equal(changes.reviews[0].cards[0].mastery, "practice");
     assert.deepEqual(changes.reviews[1].cards, []);
     await page.goto(file("copy.html"));
     assert.equal(await page.locator("img").count(), 0);
@@ -105,6 +113,7 @@ async function check() {
     assert(bank.includes("Compare p95") && !bank.includes("<img"));
     await page.setViewportSize({ width: 360, height: 740 });
     await page.click("#translate");
+    await page.locator('#rail [data-mode="topics"]').click();
     await click("编辑卡片");
     assert(await page.locator("#editor").isVisible());
     assert(await page.evaluate(() => document.body.scrollWidth <= 360));

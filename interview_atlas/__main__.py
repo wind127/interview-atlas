@@ -12,7 +12,8 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from . import __version__
+from . import __version__, legacy
+from .sources import source_info
 from .archive import export
 from .demo import demo_sessions
 from .incremental import Store, apply_edit, digest, file_hash, read_edits
@@ -177,6 +178,7 @@ def collect(args, root: Path, out: Path, edits, counts, previous, cache):
         session = dict(id=uid, name=key, source=key, date=_date_from(key.rsplit("/", 1)[-1]),
                        segments=segments, audio=relative, edited=False, revision=revision,
                        review_key=digest(["cards-3", strategy, args.ollama, text_key]))
+        session.update(source_info(files.get("media"), audio, segments))
         _review(args, files, session, old, edits, counts)
         state = _record(session, media_key, text_key, audio)
         archive.save(state)
@@ -198,6 +200,7 @@ def _demo(edits, counts):
     for session in sessions:
         uid = session["id"]
         session.update(revision=digest([uid, session["segments"]]), edited=False)
+        session.update(source_info(None, None, session["segments"]))
         if uid in edits:
             apply_edit(session, edits[uid])
             counts["applied"] += 1
@@ -218,30 +221,52 @@ def build(args):
     edits = read_edits(_local(args.edits) if args.edits else None)
     root = previous = cache = None
     counts = dict(audio=0, transcripts=0, reviews=0, applied=0, stale=0)
-    if args.command == "build":
-        root = _local(args.input)
-        if not root.is_dir():
+    original = None
+    if args.command in {"migrate", "build"}:
+        paths = [output]
+        if args.command == "migrate":
+            old_path = _local(args.legacy)
+            original = old_path.parent if old_path.is_file() else old_path
+            entry = old_path.name if old_path.is_file() else "我的面试档案.html"
+            if not original.is_dir():
+                raise ValueError("Provide a complete legacy folder or its HTML entry point.")
+            paths.append(original)
+        if args.input:
+            root = _local(args.input)
+            paths.append(root)
+        if root and not root.is_dir():
             raise ValueError("Input must be a folder.")
         if args.reuse or args.cache:
             store = _local(args.reuse or args.cache)
-            _separate([root, output, store])
+            _separate([*paths, store])
             if args.cache:
                 cache = Store(store, create=True, owner=digest(["cache", str(root)]))
                 previous = cache
             else:
+                if args.command == "build" and (store / "01-sources/migration.json").is_file():
+                    raise ValueError("Use migrate with --add and --reuse to retain imported interviews.")
                 previous = Store(store)
         else:
-            _separate([root, output])
+            _separate(paths)
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent, prefix=".atlas-") as tmp:
         stage = Path(tmp) / "archive"
         stage.mkdir(mode=0o700)
         (stage / "02-audio").mkdir()
+        history, sessions = None, []
+        if original:
+            sessions, history = legacy.migrate(original, entry, stage, edits, previous, counts)
+            imported = {s["id"] for s in sessions}
+            edits = {k: v for k, v in edits.items() if k not in imported}
+            if not root:
+                _check_ids([], edits)
         if root:
-            sessions = collect(args, root, stage, edits, counts, previous, cache)
-        else:
+            sessions.extend(collect(args, root, stage, edits, counts, previous, cache))
+        if args.command == "demo":
             sessions = _demo(edits, counts)
-        export(stage, sessions)
+        _check_ids([s["id"] for s in sessions], {})
+        sessions.sort(key=lambda s: (not s["date"], s["date"]))
+        export(stage, sessions, history)
         if output.exists() or output.is_symlink():
             raise ValueError("Output was created by another process.")
         stage.rename(output)
@@ -268,12 +293,37 @@ def main(argv=None):
     demo = sub.add_parser("demo", help="Build three fictional text interviews.")
     job = sub.add_parser("build", help="Read a dedicated input directory recursively.")
     job.add_argument("input", type=Path)
-    for p in (job, demo):
+    migration = sub.add_parser("migrate", help="Preserve a complete legacy folder and import its reviews.")
+    migration.add_argument("legacy", type=Path, help="Legacy archive directory or HTML entry file.")
+    migration.add_argument("--add", type=Path, dest="input", help="Also process a separate input folder.")
+    check = sub.add_parser("verify", help="Check every archived legacy file against its inventory.")
+    check.add_argument("archive", type=Path)
+    check.add_argument("--source", type=Path, help="Also compare with the original legacy directory.")
+    for p in (job, demo, migration):
         p.add_argument("-o", "--output", required=True, type=Path, help="A new output folder.")
         p.add_argument("--edits", type=Path, help="Apply an edits JSON downloaded from the reader.")
+    for target in (job, migration):
+        _options(target, allow_cache=target is job)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "verify":
+            count = legacy.verify(_local(args.archive), _local(args.source) if args.source else None)
+            print(f"Verified {count} original files.")
+        else:
+            build(args)
+    except (ValueError, OSError, RuntimeError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _options(job, *, allow_cache):
     reuse = job.add_mutually_exclusive_group()
     reuse.add_argument("--reuse", type=Path, help="Read unchanged sessions from a previous archive.")
-    reuse.add_argument("--cache", type=Path, help="Checkpoint completed sessions in a private folder.")
+    if not allow_cache:
+        job.set_defaults(cache=None)
+    else:
+        reuse.add_argument("--cache", type=Path, help="Checkpoint completed sessions in a private folder.")
     job.add_argument("--model", default="small", help="Whisper model name or local model directory.")
     job.add_argument("--device", default="cpu", choices=("cpu", "cuda", "auto"))
     job.add_argument("--language", help="Speech language code, e.g. zh or en. Default: detect.")
@@ -282,13 +332,6 @@ def main(argv=None):
     review.add_argument("--extract", choices=("auto", "labels"), default="auto",
                         help="Draft likely exchanges or accept strict labelled pairs only.")
     review.add_argument("--ollama", metavar="MODEL", help="Draft cards with a trusted local Ollama server.")
-    args = parser.parse_args(argv)
-    try:
-        build(args)
-    except (ValueError, OSError, RuntimeError) as error:
-        print(f"Error: {error}", file=sys.stderr)
-        return 1
-    return 0
 
 
 if __name__ == "__main__":

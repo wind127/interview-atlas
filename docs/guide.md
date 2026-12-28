@@ -40,6 +40,7 @@ Use [sample.review.json](../examples/sample.review.json) as a template. A review
 | `topic` | Exact cross-session grouping label · 跨场归组需完全相同 |
 | `category` | `fundamentals` / `projects` / `coding` / `scenarios` / `behavioral` |
 | `note` | Optional practice suggestion · 可选复练建议 |
+| `mastery` | Optional self-rating of `unknown`, `practice` or `confident` · 可选掌握情况 |
 
 For playback after editing, find the ID in `01-sources/manifest.json`. Copy its exported transcript and review to a new private folder with the recording. Give all three the same original stem as in the example above. Omit any duplicate subtitle. This avoids retranscribing and retains the audio link. Rebuild to a new output, keeping the older version until you have verified the new one.
 
@@ -73,8 +74,8 @@ python -m interview_atlas build ../my-interviews -o ../round-2 --cache ../privat
 python -m interview_atlas build ../my-interviews -o ../round-3 --reuse ../round-2 --edits ../interview-atlas-edits.json
 ```
 
-- Use one strategy per run. `--reuse` reads a previous 0.2 archive. `--cache` creates or updates a dedicated private folder bound to one input directory. An interrupted run can reuse finished sessions on retry. Use an empty or new cache, keep it separate from the inputs and output, and run only one writer per cache.
-- 每次二选一。`--reuse` 读取旧版 0.2 档案。`--cache` 在独立私有目录中按场次保存进度，绑定一个输入目录。若中断，可在重试时复用已完成的场次。首次使用空目录或新目录，缓存、输入和输出互相分开，同一个缓存不要同时写入。
+- Use one strategy per run. `--reuse` reads a previous 0.2 or 0.3 archive. Use `migrate` when reusing a migrated archive. `--cache` creates or updates a dedicated private folder bound to one input directory. An interrupted run can reuse finished sessions on retry. Use an empty or new cache, keep it separate from the inputs and output, and run only one writer per cache.
+- 每次二选一。`--reuse` 读取已有的 0.2 或 0.3 档案。复用迁移过的档案时，请使用 `migrate`。`--cache` 在独立私有目录中按场次保存进度，绑定一个输入目录。若中断，可在重试时复用已完成的场次。首次使用空目录或新目录，缓存、输入和输出互相分开，同一个缓存不要同时写入。
 - File contents are hashed, even when sizes and timestamps are unchanged. The same recording reuses a verified copy of its audio. An updated transcript or a change to speech model name, device or language can trigger new recognition or card processing. A changed review alone does not rerun transcription. Keep the same speech options on later runs. For a model replaced under the same name, rebuild without reuse.
 - 即使文件大小和修改时间没变，也会核对文件内容。未变录屏会复用校验过的音频副本。更换字幕、模型名、设备或语言可能触发重新识别或提取。只改复盘不会重跑语音识别。增量时请沿用原语音参数，若模型同名但实际权重已更换，请完整重建。
 - Every output is independent. Audio copies use additional disk space. The tool always regenerates the browser, Markdown and reports from the current input set. It leaves removed sessions in older snapshots or caches. Editing an old output file by hand will not update reuse records. Put changes in the input sidecar or export JSON from the browser.
@@ -98,9 +99,43 @@ The model selects spans across separate question and answer segments. The tool c
 
 ## Interpretation · 如何看统计
 
-Frequency first counts distinct interviews per exact topic, then cards. Follow-ups within a single interview do not increase the session count. The practice queue collects notes and flags sessions without cards. The length report counts non-whitespace characters. The timeline lists answers for topics in at least two dated sessions. Verify metrics, causes and personal contributions yourself.
+The frequency detail in Markdown counts exact topics by distinct session and then card count. The offline reader also groups some automatically derived question variants. Same-session follow-ups add cards without adding sessions. Session reviews include a timeline and selected answers to check. The four reports link back to individual turns. Practice priorities use wording such as uncertainty, numerical claims and missing baselines. Suggested rewrites reuse original statements, with prompts in brackets for missing evidence. The length appendix ignores whitespace. The timeline requires two different known dates for a chronological comparison. Check any calculated changes against the original metric, unit and workload.
 
-高频主题先按覆盖场次排名，再按卡片数排序，同场追问不增加场次。待复练清单汇集已有建议并列出缺少卡片的场次。表达分析只统计去掉空白后的字符数。同一主题在至少两场有日期的面试中出现才会列入时间线。具体数字、因果关系和个人贡献需自行核实。
+Markdown 明细按完全一致的主题统计场次和题卡数，离线阅读器还会合并部分自动提取的近似问法。同场追问不增加场次。单场复盘含时间线和待核对的回答。四份报告附有原声定位，复练优先级参考不确定措辞、数字和基准是否明确。改写示例摘选原句，括号内为需要补充的证据。长度明细不计空白字符。成长对照要求至少两个不同且明确的日期。涉及计算的变化量请核对原始指标、单位和负载。
+
+The optional card field `mastery` accepts `unknown`, `practice` or `confident`. The overview counts these self-ratings separately from recommendations. Apply edits and export before closing. Rebuild with the exported JSON to update the report snapshots.
+
+题卡可选字段 `mastery` 分别使用 `unknown`、`practice`、`confident` 表示未自评、待复练、已掌握。首页单独统计本人标记。修改后关闭前请导出，通过 JSON 重建才能更新分析快照。
+
+## Migration
+
+### Before importing · 迁移前
+
+Use a trusted, dedicated local folder. The entry point must contain a JSON data block with ID `knowledge`. Its companion `library.js` must be a JSON assignment to `window.LIBRARY`. Keep the indexed FLAC, TXT, SRT, Markdown session notes and four Markdown reports in place. The importer reads the indexes as data. An isolated HTML file cannot restore the audio or all notes. Use the original source folder if the HTML filename was changed, specifying its file path as the argument to `migrate`.
+
+仅使用本人信任的独立本地目录。入口页须包含 ID 为 `knowledge` 的 JSON 数据块，配套的 `library.js` 使用 `window.LIBRARY` 的 JSON 赋值格式。保留索引对应的 FLAC、TXT、SRT、Markdown 单场复盘和四份报告。导入器按数据读取索引。只有单个 HTML 文件无法恢复全部音频和笔记。如果入口页已改名，可直接将其文件路径传给 `migrate`。
+
+1. Choose a new output outside the input and any shared directory. Allow space for the entire original archive plus an independent audio copy, transcripts and reports. The whole folder is copied, including unindexed files. Hidden files, shortcuts, HTML and indexes may contain sensitive data. External recordings stay in their original locations. The archive only stores links to them. Never open legacy pages or shortcuts from an untrusted source.
+2. The importer matches session IDs and checks question counts, original questions, answers, notes, tags and timestamps across the indexes. Broken media references for original video are counted separately. Inconsistent indexes, missing required files, symbolic links and reparse points stop migration. Fix the source in a separate copy, then retry.
+3. `legacy-original` holds the unchanged file contents. `01-sources/legacy-files.json` records relative names, sizes and SHA-256 digests. `verify` checks every preserved file. Add `--source` to compare against the original directory as well. Verification covers regular file contents. It excludes access permissions, extended metadata and external videos. Legacy Markdown links in the new reader are converted to local replay actions. Other embedded links are inert. The original formatting remains in the snapshot.
+4. Review the migrated dashboard, self-ratings, audio links, historical and current reports. Verify the downloads before closing the page. Keep the original files.
+
+1. 输出目录必须新建在输入目录之外，避免共享目录。预留整个旧档案加一份独立音频、字幕及报告所需空间。旧目录整体复制，包括未被索引的文件。隐藏文件、快捷方式、网页和索引也可能包含隐私。外部视频只有链接，没有额外备份。请勿打开来历不明的旧网页和快捷方式。
+2. 迁移按编号对应场次，交叉核对题数、原问题、回答、建议、标签和时间。无法打开的原视频单独计数。索引冲突、必需文件缺失、符号链接或重解析点都会中止迁移。建议在另一份副本中修复后重试。
+3. 原始文件内容保存在 `legacy-original`。`01-sources/legacy-files.json` 记录相对路径、大小和 SHA-256 摘要。`verify` 逐个检查副本，指定 `--source` 时还会对比原目录。校验覆盖普通文件内容，不包括访问权限、扩展元数据和外部视频。新阅读器将旧稿时间链接改为本地回听操作，其他嵌入链接以文字展示，原始排版保留在副本中。
+4. 请核对首页、掌握情况、回听、历史与新版报告。关闭网页前确认已导出所需修改，并继续保留原件。
+
+### Add new interviews · 合并新面试
+
+```sh
+python -m interview_atlas migrate ../old-archive -o ../migrated
+python -m interview_atlas verify ../migrated --source ../old-archive
+python -m interview_atlas migrate ../old-archive -o ../combined --add ../my-interviews --reuse ../migrated --edits ../interview-atlas-edits.json
+```
+
+In the third command, supply the full separate input collection to `--add`. Omit it if you have no new material. Omit `--edits` when there is no exported JSON. Keep using `migrate` with the same legacy input and `--reuse` the last archive to carry forward compatible edits. The original snapshot is copied and checked on each run. Additional recordings support the usual speech and extraction settings. For earlier Interview Atlas outputs without the six-folder source format, use `build` with the original inputs instead.
+
+第三条命令中，`--add` 指向独立的新面试输入目录，包含希望继续保留的全部新增场次。无新增时可省略，未导出修改时也可省略 `--edits`。后续继续使用同一旧档案执行 `migrate`，并用 `--reuse` 指向上一版以继承来源匹配的人工校订。每次都重新复制并校验原件副本。新增录屏沿用常规语音和提取选项。若是早期 Interview Atlas 输出且没有上述六目录旧格式，请对原始输入使用 `build`。
 
 ## Troubleshooting · 排错
 

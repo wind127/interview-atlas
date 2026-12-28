@@ -36,7 +36,7 @@ def read_review(path: Path, segments: list[dict]) -> dict:
     return validate_review(review, segments)
 
 
-def validate_review(review: dict, segments: list[dict]) -> dict:
+def validate_review(review: dict, segments: list[dict], *, media_duration: float | None = None) -> dict:
     """Validate and normalize a review from a file or a browser export."""
     if not isinstance(review, dict) or review.keys() - {"name", "date", "summary", "cards"}:
         raise ValueError("Expected a review object with only name, date, summary and cards")
@@ -54,11 +54,15 @@ def validate_review(review: dict, segments: list[dict]) -> dict:
         except ValueError:
             raise ValueError("Expected a valid date in YYYY-MM-DD format") from None
     review["summary"] = _text(review.get("summary", ""), "summary", optional=True)
-    duration = max((segment["end"] for segment in segments), default=0)
+    duration = media_duration
+    if duration is None:
+        duration = max((segment["end"] for segment in segments), default=0)
     fields = {"t", "q", "a", "category", "topic"}
     for n, card in enumerate(review["cards"], 1):
-        if not isinstance(card, dict) or card.keys() - (fields | {"note"}) or fields - card.keys():
-            raise ValueError(f"Card {n} needs t, q, a, category and topic. Only note is optional")
+        if not isinstance(card, dict) or card.keys() - (fields | {"note", "mastery"}) or fields - card.keys():
+            raise ValueError(f"Card {n} needs t, q, a, category and topic. Optional fields are note and mastery.")
+        if card.get("mastery", "unknown") not in ("unknown", "practice", "confident"):
+            raise ValueError(f"Card {n} needs mastery unknown, practice or confident.")
         t = card["t"]
         if type(t) not in (int, float) or not 0 <= t <= duration or not math.isfinite(t):
             raise ValueError(f"Card {n} needs a timestamp in seconds within the transcript")

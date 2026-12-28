@@ -1,0 +1,211 @@
+"""Reconstruct a small six-folder archive from invented data only."""
+
+import io
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import unittest
+from contextlib import redirect_stdout, redirect_stderr
+
+from interview_atlas.__main__ import main
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(data, encoding="utf-8")
+
+
+def fictional(root):
+    name = "Meadow"
+    row = dict(t=2, q="How do I reserve a plot?", a="I check the remaining plots.",
+               note="Explain concurrency.", tag="availability")
+    lib = dict(id="42", name=name, date="2025-01-03", source="", duration=19.5,
+               audio="media/example.flac", srt="subs/one.srt", txt="subs/one.txt",
+               segments=[[2, 4, row["q"]], [5, 11.125, row["a"]]], cards=[row], summary="Check races.")
+    save(root / "library.js", "window.LIBRARY=" + json.dumps({"items": [lib]}) + ";")
+    save(root / lib["audio"], "synthetic audio fixture")
+    save(root / lib["srt"], "1\n00:00:02,000 --> 00:00:04,000\n" + row["q"])
+    save(root / lib["txt"], "A verbatim text file.")
+    save(root / "more" / "original.md", "Preserve even unindexed documents.")
+    save(root / "garden.mp4", "synthetic video fixture")
+    docs = {}
+    for key in ["review42", "report0", "report1", "report2", "report3"]:
+        docs[key] = [key, "<p>inert markup</p>", f"notes/{key}.md"]
+        save(root / docs[key][2], "# " + key + "\n[Listen](../player.html#id=42&t=2)\n"
+             "Original evidence. </script><img src=x>")
+    db = dict(reviews=[dict(id="42", n=name, count=1, src="garden.mp4")],
+              groups={"S9": "Reservations"}, reports=["a", "b", "c", "d"], docs=docs,
+              rows=[dict(row, i="42", k="42.1", g="S9", cat="S", no=1)])
+    return db
+
+
+def payload(folder):
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    return json.loads(re.search(r'<script type="application/json" id="atlas">(.*?)</script>', page, re.S)[1])
+
+
+class Migration(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        self.source = self.base / "old"
+        self.dest = self.base / "new"
+        self.db = fictional(self.source)
+        self.entry = self.source / "我的面试档案.html"
+        self.write_index()
+
+    def write_index(self):
+        save(self.entry, '<script type="application/json" id="knowledge">'
+             + json.dumps(self.db) + '</script><script>throw Error("never run")</script>'
+             + '''<section class="feature"><h2>Book safely</h2><p>Test a retry.</p>'''
+             + """'+listen('42',2,'First answer')+'</section>""")
+
+    def invoke(self, *args, fails=False):
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(out):
+            status = main([str(a) for a in args])
+        self.assertEqual(status, int(fails), out.getvalue())
+        return out.getvalue()
+
+    def test_sources_original_reports_and_cues_survive(self):
+        before = {p.relative_to(self.source): p.read_bytes()
+                  for p in self.source.rglob("*") if p.is_file()}
+        self.invoke("migrate", self.entry, "-o", self.dest)
+        self.invoke("verify", self.dest, "--source", self.source)
+        for rel, raw in before.items():
+            self.assertEqual((self.source / rel).read_bytes(), raw)
+            copy = self.dest / "legacy-original" / rel
+            self.assertEqual(copy.read_bytes(), raw)
+            self.assertFalse(copy.samefile(self.source / rel))
+        data = payload(self.dest)
+        s, = data["sessions"]
+        self.assertEqual((s["date"], s["duration"]), ("2025-01-03", 19.5))
+        self.assertEqual(s["video"], (self.source / "garden.mp4").as_uri())
+        self.assertEqual(s["cards"][0]["tag"], "availability")
+        self.assertEqual(s["cards"][0]["topic"], "Reservations")
+        self.assertEqual(s["segments"][1]["end"], 11.125)
+        self.assertEqual(data["legacy"]["timestamps"], 5)
+        self.assertEqual(len(data["legacy"]["reports"]), 4)
+        self.assertEqual(len(data["insights"]["reports"]), 4)
+        self.assertEqual(data["legacy"]["featured"]["links"][0]["id"], s["id"])
+        for report in data["legacy"]["reports"]:
+            self.assertIn(f"../index.html#id={s['id']}&t=2", report["text"])
+        self.assertIn("Original evidence", s["reviewText"])
+        self.assertNotIn("<img", s["reviewText"])
+        self.assertIn("我的面试档案.html", data["legacy"]["pages"])
+        self.assertNotIn("<img src=x>", (self.dest / "index.html").read_text(encoding="utf-8"))
+        for key, src in (("plain", "subs/one.txt"), ("transcript", "subs/one.srt"),
+                         ("audio", "media/example.flac")):
+            self.assertEqual((self.dest / s[key]).read_bytes(), (self.source / src).read_bytes())
+
+    def test_edits_after_last_subtitle_and_fractional_links(self):
+        self.db["rows"][0]["t"] = 15.25
+        self.db["rows"][0]["k"] = 37
+        self.write_index()
+        lib = self.source / "library.js"
+        save(lib, lib.read_text(encoding="utf-8").replace('"t": 2,', '"t": 15.25,'))
+        save(self.source / "notes/review42.md", "[Listen](../player.html#id=42&t=15.25)")
+        self.invoke("migrate", self.source, "-o", self.dest)
+        session, = payload(self.dest)["sessions"]
+        self.assertIn("&t=15.25)", session["reviewText"])
+        edit = {k: session[k] for k in ("id", "revision", "cards")}
+        edit["summary"] = "Updated summary"
+        card, = edit["cards"]
+        card.pop("group")
+        card.pop("tag")
+        self.assertEqual(card["legacyKey"], "37")
+        edits = self.base / "edits.json"
+        for t, fails in [(15.25, False), (20, True)]:
+            card["t"] = t
+            save(edits, json.dumps({"format": "interview-atlas-edits-v1", "reviews": [edit]}))
+            out = self.base / str(t)
+            self.invoke("migrate", self.source, "--edits", edits, "-o", out, fails=fails)
+            if not fails:
+                result, = payload(out)["sessions"]
+                self.assertEqual(result["summary"], edit["summary"])
+                self.assertEqual(result["cards"][0]["t"], t)
+                self.assertEqual(result["segments"], session["segments"])
+
+    def test_plain_reuse_cannot_silently_drop_imported_interviews(self):
+        self.invoke("migrate", self.source, "-o", self.dest)
+        more = self.base / "additional"
+        save(more / "new.txt", "Another session.")
+        out = self.base / "next"
+        self.assertIn("migrate", self.invoke("build", more, "--reuse", self.dest, "-o", out, fails=True))
+        self.assertFalse(out.exists())
+
+    def test_modified_snapshot_or_changed_source_fails_verification(self):
+        self.invoke("migrate", self.source, "-o", self.dest)
+        save(self.source / "other.txt", "New input")
+        self.invoke("verify", self.dest, "--source", self.source, fails=True)
+        self.invoke("verify", self.dest)
+        save(self.dest / "legacy-original" / "subs" / "one.txt", "Altered backup")
+        self.invoke("verify", self.dest, fails=True)
+
+    def test_migrated_edits_survive_and_new_inputs_are_incremental(self):
+        new = self.base / "more"
+        save(new / "new.txt", "Q: What changed?\nA: We added a queue.")
+        self.invoke("migrate", self.source, "-o", self.dest, "--add", new)
+        imported = next(s for s in payload(self.dest)["sessions"] if s.get("legacyId"))
+        edit = {k: imported[k] for k in ("id", "revision", "summary", "cards")}
+        c = edit["cards"][0]
+        c.pop("group")
+        c.pop("tag")
+        c["q"] = "Corrected wording"
+        c["mastery"] = "practice"
+        edits = self.base / "edits.json"
+        save(edits, json.dumps({"format": "interview-atlas-edits-v1", "reviews": [edit]}))
+        last = self.dest
+        for name, opts in [("b", ["--edits", edits]), ("c", [])]:
+            result = self.base / name
+            self.invoke("migrate", self.source, "-o", result, "--reuse", last, "--add", new, *opts)
+            data = payload(result)
+            self.assertEqual(len(data["sessions"]), 2)
+            migrated = next(s for s in data["sessions"] if s.get("legacyId"))
+            self.assertEqual(migrated["cards"][0]["q"], "Corrected wording")
+            self.assertEqual(migrated["cards"][0]["tag"], "availability")
+            self.assertEqual(migrated["cards"][0]["mastery"], "practice")
+            self.assertIn("Original evidence", migrated["reviewText"])
+            last = result
+
+    def test_foreign_script_traversal_and_conflicting_cards_are_refused(self):
+        self.db["rows"][0]["a"] = "Changed in one index"
+        self.write_index()
+        self.invoke("migrate", self.source, "-o", self.dest, fails=True)
+        self.db = fictional(self.source)
+        self.db["docs"]["report0"][2] = "../outside.md"
+        save(self.base / "outside.md", "private")
+        self.write_index()
+        self.invoke("migrate", self.source, "-o", self.dest, fails=True)
+        self.db = fictional(self.source)
+        self.write_index()
+        save(self.source / "library.js", "window.LIBRARY=runCode()")
+        self.invoke("migrate", self.source, "-o", self.dest, fails=True)
+        self.assertFalse(self.dest.exists())
+
+    def test_missing_video_keeps_audio_and_records_a_warning(self):
+        self.db["reviews"][0]["src"] = "missing.mp4"
+        self.write_index()
+        self.invoke("migrate", self.source, "-o", self.dest)
+        data = payload(self.dest)
+        self.assertIsNone(data["sessions"][0]["video"])
+        self.assertEqual(data["legacy"]["unavailableVideos"], 1)
+
+    def test_rejects_overlapping_output_and_inaccessible_tree(self):
+        from unittest.mock import patch
+        self.invoke("migrate", self.source, "-o", self.source / "new", fails=True)
+        with patch("interview_atlas.legacy.os.walk", side_effect=PermissionError("inaccessible")):
+            self.invoke("migrate", self.source, "-o", self.dest, fails=True)
+        self.assertFalse(self.dest.exists())
+
+    def test_never_writes_to_source_or_follows_external_links(self):
+        self.invoke("migrate", self.source, "-o", self.source / "new", fails=True)
+        try:
+            os.symlink(self.base, self.source / "outside", target_is_directory=True)
+        except OSError:
+            self.skipTest("Symlink creation is not available")
+        self.invoke("migrate", self.source, "-o", self.dest, fails=True)
+        self.assertFalse(self.dest.exists())

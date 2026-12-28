@@ -1,0 +1,318 @@
+"""Import the six-folder Chinese interview archive without executing its HTML or JS."""
+
+from __future__ import annotations
+
+import html
+import json
+import math
+import os
+import re
+import shutil
+import stat
+from datetime import date
+from pathlib import Path
+from urllib.parse import parse_qs
+
+from .incremental import Store, _distinct, apply_edit, digest, file_hash
+from .sources import resolve_video
+
+CATEGORIES = dict(K="fundamentals", P="projects", A="coding", S="scenarios", H="behavioral")
+SNAPSHOT = "legacy-original"
+INDEX = "01-sources/legacy-files.json"
+BLOCK = re.compile(
+    r"""<script\b[^>]*\bid=["']knowledge["'][^>]*>(.*?)</script\s*>""", re.I | re.S)
+LINK = re.compile(r"\[([^\]\n]+)\]\(([^()\n]+)\)")
+
+
+def _fail(text):
+    raise ValueError("Legacy archive: " + text)
+
+
+def _safe(path: Path):
+    if path.is_symlink() or getattr(path.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        _fail("linked paths and reparse points are not supported.")
+
+
+def _file(root: Path, relative: str, suffix: str):
+    # Treat both path separators the same regardless of the host OS.
+    if not isinstance(relative, str) or ":" in relative or "\x00" in relative:
+        _fail("invalid local path.")
+    pieces = relative.replace("\\", "/").split("/")
+    if any(not part or part.endswith((" ", ".")) for part in pieces):
+        _fail("a path escapes the source folder.")
+    target = root
+    for part in pieces:
+        target = target / part
+        _safe(target)
+    if target.suffix.lower() != suffix or not target.is_file():
+        _fail("missing or incompatible source file.")
+    return target
+
+
+def _walk(root, copier=None):
+    def fail(error):
+        raise error
+
+    records = []
+    _safe(root)
+    for here, dirs, files in os.walk(root, topdown=True, onerror=fail, followlinks=False):
+        for name in dirs:
+            entry = Path(here) / name
+            _safe(entry)
+            if copier:
+                copier(entry, entry.relative_to(root).as_posix(), True)
+        for name in files:
+            entry = Path(here) / name
+            _safe(entry)
+            if not entry.is_file():
+                _fail("special file in archive.")
+            rel = entry.relative_to(root).as_posix()
+            if copier:
+                copier(entry, rel, False)
+            records.append(dict(path=rel, size=entry.stat().st_size, sha256=file_hash(entry)))
+    return sorted(records, key=lambda r: r["path"])
+
+
+def verify(root: Path, source: Path | None = None):
+    """Compare the complete private snapshot with its inventory and optionally the originals."""
+    manifest = json.loads(_file(root, INDEX, ".json").read_text(encoding="utf-8"),
+                          object_pairs_hook=_distinct)
+    original = root / SNAPSHOT
+    if not isinstance(manifest, list) or not manifest or not original.is_dir():
+        _fail("incomplete backup inventory.")
+    if _walk(original) != manifest:
+        _fail("a preserved file was added, lost or changed.")
+    if source and _walk(source) != manifest:
+        _fail("the current original folder differs from the migration inventory.")
+    return len(manifest)
+
+
+def _snapshot(source: Path, out: Path):
+    backup = out / SNAPSHOT
+    backup.mkdir(mode=0o700)
+    copies = {}
+
+    def copy(entry, rel, directory):
+        target = backup / rel
+        if directory:
+            target.mkdir()
+            return
+        st = entry.stat()
+        identity = st.st_dev, st.st_ino
+        # Preserve duplicated hard links inside the snapshot only. Never link
+        # a writable destination to anything in the user's original directory.
+        if st.st_ino and identity in copies:
+            try:
+                os.link(copies[identity], target)
+                return
+            except OSError:
+                pass
+        shutil.copy2(entry, target)
+        copies[identity] = target
+
+    inventory = _walk(source, copy)
+    (out / INDEX).write_text(json.dumps(inventory, ensure_ascii=False, indent=2), encoding="utf-8")
+    return verify(out)
+
+
+def _load(root: Path, entry: str):
+    page = _file(root, entry, ".html").read_text(encoding="utf-8-sig")
+    blocks = BLOCK.findall(page)
+    if len(blocks) != 1:
+        _fail("expected one embedded knowledge data block.")
+    data = json.loads(blocks[0], object_pairs_hook=_distinct)
+    js = _file(root, "library.js", ".js").read_text(encoding="utf-8-sig")
+    assignment = re.fullmatch(r"\s*window\.LIBRARY\s*=\s*(\{.*\})\s*;?\s*", js, re.S)
+    if not assignment:
+        _fail("expected a JSON assignment in library.js.")
+    library = json.loads(assignment[1], object_pairs_hook=_distinct)
+    return data, library["items"], page
+
+
+def _links(text, ids, stats):
+    def inert(raw):
+        # Preserve readable Markdown while neutralizing HTML, image and reference links.
+        return (html.escape(raw, quote=False).replace("[", "&#91;")
+                .replace("]", "&#93;").replace("!", "&#33;"))
+
+    def replace(match):
+        label, target = match.groups()
+        label = inert(label)
+        fragment = html.unescape(target).partition("#")[2]
+        values = parse_qs(fragment)
+        if "id" not in values:
+            # Keep inert labels for arbitrary links. Originals remain in the snapshot.
+            return label
+        old = values["id"][0]
+        if old not in ids:
+            _fail("unknown session in a replay link.")
+        second = values.get("t", ["0"])[0]
+        if not re.fullmatch(r"\d+(?:\.\d+)?", second):
+            _fail("invalid replay time.")
+        if "t" in values:
+            stats["timestamps"] += 1
+        if not math.isfinite(float(second)):
+            _fail("invalid replay time.")
+        return f"[{label}](../index.html#id={ids[old]}&t={second})"
+    parts, start = [], 0
+    for match in LINK.finditer(text):
+        parts.extend((inert(text[start:match.start()]), replace(match)))
+        start = match.end()
+    return "".join(parts) + inert(text[start:])
+
+
+def _feature(page, ids):
+    # Some archives render their home recommendation from static JS string
+    # literals. Recognize that small pattern only, never evaluate source code.
+    block = re.search(r'<section class="feature".*?</section>', page, re.S)
+    if not block:
+        return None
+    title = re.search(r"<h2>([^<]+)</h2>", block[0])
+    body = re.search(r"<p>([^<]+)</p>", block[0])
+    found = re.findall(r"""listen\(['"]([\w-]+)['"],\s*(\d+),\s*['"]([^'"]+)['"]\)""", block[0])
+    if not title or not body:
+        return None
+    links = [dict(id=ids[i], t=int(t), label=html.unescape(label))
+             for i, t, label in found if i in ids]
+    return dict(title=html.unescape(title[1]), body=html.unescape(body[1]), links=links)
+
+
+def _doc(root, data, key, ids, stats):
+    title, _, relative = data["docs"][key]
+    path = _file(root, relative, ".md")
+    return dict(title=title, text=_links(path.read_text(encoding="utf-8-sig"), ids, stats))
+
+
+def _cards(data, item, review):
+    rows = [row for row in data["rows"] if row["i"] == item["id"]]
+    if len(rows) != len(item["cards"]) or len(rows) != review["count"]:
+        _fail("question counts differ between the two indexes.")
+    result = []
+    for row, original in zip(rows, item["cards"]):
+        fields = ("t", "q", "a", "note", "tag")
+        if any(original[k] != row[k] for k in fields):
+            _fail("conflicting answers in the question bank and library.js.")
+        if not math.isfinite(row["t"]) or not 0 <= row["t"] <= item["duration"]:
+            _fail("card timestamp out of range.")
+        group = data["groups"][row["g"]]
+        card = {k: row[k] for k in fields}
+        card.update(topic=group, group=group, category=CATEGORIES[row["cat"]],
+                    legacyKey=str(row["k"]))
+        result.append(card)
+    return result
+
+
+def _legacy_edit(s, edit):
+    """Validate edits with the normal schema, preserving original card provenance."""
+    if not isinstance(edit["cards"], list):
+        _fail("edited cards must be a list.")
+    originals = {c["legacyKey"]: c for c in s["cards"]}
+    clean, keys = [], []
+    for card in edit["cards"]:
+        if not isinstance(card, dict):
+            _fail("invalid edited card.")
+        card = dict(card)
+        key = card.pop("legacyKey", None)
+        if key is not None and (not isinstance(key, str) or key not in originals or key in keys):
+            _fail("invalid or duplicate original card identifier.")
+        keys.append(key)
+        clean.append(card)
+    apply_edit(s, dict(edit, cards=clean))
+    ordered = sorted(range(len(clean)), key=lambda i: clean[i]["t"])
+    for index, card in zip(ordered, s["cards"]):
+        if keys[index] is not None:
+            old = originals[keys[index]]
+            card.update({k: old[k] for k in ("legacyKey", "group", "tag")})
+
+
+def _session(item, review, root, out, data, ids, stats):
+    old_id = item["id"]
+    uid = ids[old_id]
+    if item["name"] != review["n"] or not isinstance(item["summary"], str):
+        _fail("inconsistent session metadata.")
+    if date.fromisoformat(item["date"]).isoformat() != item["date"]:
+        _fail("expected ISO interview dates.")
+    duration = float(item["duration"])
+    if not math.isfinite(duration) or duration <= 0:
+        _fail("invalid media duration.")
+    segments = []
+    for start, end, text in item["segments"]:
+        if not (0 <= start <= end and math.isfinite(end) and isinstance(text, str)):
+            _fail("invalid transcript cue.")
+        segments.append(dict(start=start, end=end, text=text))
+    if not segments:
+        _fail("empty transcript.")
+    cards = _cards(data, item, review)
+    audio = _file(root, item["audio"], ".flac")
+    relative = f"02-audio/{uid}.flac"
+    shutil.copyfile(audio, out / relative)
+    audio_hash = file_hash(audio)
+    if file_hash(out / relative) != audio_hash:
+        _fail("audio copy failed verification.")
+    plain = f"01-sources/plain/{uid}.txt"
+    sub = f"03-transcripts/{uid}.srt"
+    for key, dest in (("txt", plain), ("srt", sub)):
+        src = _file(root, item[key], "." + key)
+        (out / dest).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(src, out / dest)
+        if file_hash(out / dest) != file_hash(src):
+            _fail("transcript copy failed verification.")
+    video = resolve_video(review["src"], root)
+    if not video:
+        stats["unavailableVideos"] += 1
+    notes = _doc(root, data, "review" + old_id, ids, stats)
+    return dict(id=uid, name=item["name"], date=item["date"], duration=duration,
+                summary=item["summary"], source=item["name"], legacyId=old_id,
+                video=video.as_uri() if video else None, size=video.stat().st_size if video else 0,
+                audio=relative, plain=plain, transcript=sub, reviewText=notes["text"],
+                segments=segments, cards=cards, edited=False, method="legacy",
+                revision=digest([uid, item["name"], item["date"], item["summary"],
+                                 segments, audio_hash, cards]))
+
+
+def migrate(source, entry, out, edits, previous, counts):
+    try:
+        data, items, page = _load(source, entry)
+        ids = {item["id"]: digest(["legacy", item["id"]])[:12] for item in items}
+        reviews = {r["id"]: r for r in data["reviews"]}
+        if (not ids or len(ids) != len(items) or len(reviews) != len(data["reviews"])
+                or ids.keys() != reviews.keys() or len(set(ids.values())) != len(ids)):
+            _fail("missing, duplicate or inconsistent session identifiers.")
+        if len(data["reports"]) != 4:
+            _fail("the legacy format requires four reports.")
+        stats = dict(timestamps=0, unavailableVideos=0)
+        reports = [_doc(source, data, f"report{i}", ids, stats) for i in range(4)]
+        store = Store(out, create=True)
+        sessions = [_session(item, reviews[item["id"]], source, out, data, ids, stats)
+                    for item in items]
+        if (sum(len(s["cards"]) for s in sessions) != len(data["rows"])
+                or len(set(str(r["k"]) for r in data["rows"])) != len(data["rows"])):
+            _fail("unassigned or duplicate question identifiers.")
+        for s in sessions:
+            uid = s["id"]
+            old = previous.load(uid) if previous else {}
+            if uid in edits:
+                _legacy_edit(s, edits[uid])
+                counts["applied"] += 1
+            elif old.get("method") == "edited":
+                if old["revision"] != s["revision"]:
+                    _fail("legacy sources changed since manual edits. Check the prior archive.")
+                _legacy_edit(s, dict(old["review"], revision=old["revision"]))
+                counts["reviews"] += 1
+            review = {"summary": s["summary"], "cards": [
+                {k: v for k, v in c.items() if k not in ("group", "tag")} for c in s["cards"]]}
+            store.save(dict(id=uid, revision=s["revision"], method=s["method"], review_key="legacy",
+                            segments=s["segments"], review=review))
+        stats.update(sessions=len(items), cards=len(data["rows"]),
+                     segments=sum(len(s["segments"]) for s in sessions),
+                     reports=len(reports), groups=len(data["groups"]))
+        stats["files"] = _snapshot(source, out)
+        stats["pages"] = [name for name in ("我的面试档案.html", "面试检索与回听.html", "面试复练概览.html")
+                          if (out / SNAPSHOT / name).is_file()]
+        (out / "01-sources" / "migration.json").write_text(
+            json.dumps(stats, indent=2), encoding="utf-8")
+        print(f"Verified {stats['files']} original files, {stats['segments']} transcript cues, "
+              f"{stats['timestamps']} replay links. Unavailable videos: {stats['unavailableVideos']}.")
+        return sessions, {**stats, "reports": reports, "featured": _feature(page, ids)}
+    except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as error:
+        raise ValueError("Incomplete or incompatible legacy archive.") from error

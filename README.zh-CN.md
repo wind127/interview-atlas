@@ -4,7 +4,7 @@
 
 面试录屏攒了一文件夹，想知道同一道题几轮下来答得怎么样？一次整理成离线知识库，就能搜索问题、并排对照历次回答，点时间戳回听原声。
 
-![三场虚构面试的同题对照，区分搜索耗时的中位数和 P95。](docs/demo.png)
+![三场虚构面试的首页概览，推荐复练如何区分搜索耗时的中位数和 P95。](docs/demo.png)
 
 ## 快速开始
 
@@ -20,9 +20,20 @@ cd interview-atlas
 python -m interview_atlas demo --output ../atlas-demo
 ```
 
-看到 `3 sessions, 12 cards` 后，用浏览器打开 `../atlas-demo/index.html`。首屏 **Search latency** 并排列出两次回答，点击 **Compare** 可以换入第三次。究竟快了 40% 还是 60%？看看两次说的分别是哪一个指标。点击 **Practice topic**，先自己回答再看原答案。练习输入只保留在当前页面里。
+看到 `3 sessions, 12 cards` 后，用浏览器打开 `../atlas-demo/index.html`。首页用 **Search latency** 演示一个常见问题。同一项优化，究竟快了 40% 还是 60%？展开 **Suggested rewrite** 或点击 **Compare answers**，核对两次回答说的分别是哪个指标。复练时可以先作答，再看上次的回答。
 
-导航栏可切换简体中文和英文。演示全部虚构，只含文字，点击时间戳可查看上下文。导入录屏后还可以定位到原声。
+导航栏可切换中英文。演示全部虚构，只含文字，时间戳可查看上下文，导入录屏后还可定位原声。可以按场复盘、给题卡自评，或在本地查看高频问题、优先复练、表达改写和成长轨迹四份报告。掌握情况由本人标注，自动分析采用本地规则，需要回听核实。
+
+## 迁移旧档案
+
+如果你有包含 `我的面试档案.html`、`library.js` 和六个资料目录的完整旧档案，请将下方 `../old-archive` 换成旧目录，输出选在非共享位置。这一格式与 Interview Atlas 0.1、0.2 版的输出不同。
+
+```sh
+python -m interview_atlas migrate ../old-archive -o ../migrated
+python -m interview_atlas verify ../migrated --source ../old-archive
+```
+
+打开 `../migrated/index.html` 即可使用。人工报告及单场复盘原文与新版分析分开保留。迁移会完整复制并校验旧目录的所有文件，另复制一份音频供新版回听。旧目录之外的原录屏仍按本机路径引用，请保留原件。详见[格式、空间要求、追加面试与校验](docs/guide.md#migration)。
 
 ## 处理自己的资料
 
@@ -73,14 +84,14 @@ python -m interview_atlas build ../my-interviews -o ../atlas-next --reuse ../atl
 
 | 目录 | 内容 |
 | --- | --- |
-| `01-sources` | 相对来源标识、处理方式及增量复用记录 |
+| `01-sources` | 来源标识、原视频入口、时长、大小及增量复用记录 |
 | `02-audio` | 从媒体提取的单声道 M4A |
 | `03-transcripts` | 文本或字幕，以及可编辑的复盘 JSON |
 | `04-reviews` | 每场一份 Markdown 复盘，附原文定位链接 |
 | `05-question-bank` | 基础知识、项目深挖、算法手写、场景设计、行为面试 |
 | `06-analysis` | 按不同场次统计的高频主题、待复练清单、回答长度、同题时间线 |
 
-[使用指南](docs/guide.md)说明了统计口径。工具不会自动判定事实真伪或给出录用评分。迁移档案时，请将六个目录和 `index.html` 一起保留。
+[使用指南](docs/guide.md)说明了统计口径。工具不会自动判定事实真伪或给出录用评分。网页和清单可包含本机原视频的绝对路径，请私下保存。迁移时保留所有目录与 `index.html`，外部视频链接仍依赖原位置。
 
 ## 隐私与贡献
 
