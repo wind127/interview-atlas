@@ -52,7 +52,9 @@ async function check() {
     page.on("request", req => { if (!req.url().startsWith("file:")) errors.push(req.url()); });
     await page.route(/^https?:/, r => r.abort());
     const nav = mode => page.click('#rail [data-mode="' + mode + '"]');
+    const activeMode = () => page.locator('#rail a[aria-current="page"]').getAttribute("data-mode");
     const button = name => page.getByRole("button", { name, exact: true }).first();
+    const link = name => page.getByRole("link", { name, exact: true }).first();
     const input = name => page.getByRole("combobox", { name, exact: true });
     const query = async value => { await page.fill("#search", value); await page.press("#search", "Enter"); };
     const pressed = async label => assert.equal(await button(label).getAttribute("aria-pressed"), "true");
@@ -113,11 +115,11 @@ async function check() {
     await button("Browse").click();
     await page.click("#clear");
     await page.locator(".quickSearch input").waitFor();
-    assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), "home");
+    assert.equal(await activeMode(), "home");
     await page.setViewportSize({ width: 1280, height: 720 });
     await page.goto(pathToFileURL(file).href+"#bank");
     await page.click("#translate");
-    assert.deepEqual(await page.locator(".bankCategories button").allInnerTexts(),
+    assert.deepEqual(await page.locator(".bankCategories .outline").allInnerTexts(),
       ["Fundamentals · 1", "Projects · 1", "Coding · 3", "Scenarios · 0", "Behavioral · 0"]);
     assert.equal(await page.getByRole("region", { name: "Reading area" }).count(), 1);
     assert.equal(await page.getAttribute("#search", "aria-describedby"), "searchHint");
@@ -125,7 +127,7 @@ async function check() {
     const live = page.locator("#searchStatus");
     assert.equal(await live.getAttribute("role"), "status");
     assert.equal(await live.getAttribute("aria-live"), "polite");
-    await button("Fundamentals · 1").click();
+    await link("Fundamentals · 1").click();
     assert.equal(new URL(page.url()).hash, "#bankK");
     await pressed("Keep filters");
     await query("项目深挖");
@@ -145,7 +147,7 @@ async function check() {
     await pressed("Cards · 0");
     await button("Search all").click();
     await pressed("Cards · 1");
-    await button("Original review").click();
+    await link("Original review").click();
     assert.match(await page.innerText("#reader .modalBody"), /Cedar original/);
     await page.keyboard.press("Escape");
     await page.locator("#reader").waitFor({state:"hidden"});
@@ -171,7 +173,7 @@ async function check() {
       await page.keyboard.type("ch");
       assert.equal(await page.inputValue("#search"), "Pine Which");
       await page.click("#clear");
-      assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), mode);
+      assert.equal(await activeMode(), mode);
       await page.fill(".quickSearch input", "Pine Which");
       if (mode === "reports") await page.click(".quickSearch button");
       else await page.press(".quickSearch input", "Enter");
@@ -189,12 +191,12 @@ async function check() {
       if (mode !== "manage") {
         await page.fill("#search", "");
         await page.waitForSelector(".quickSearch input");
-        assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), mode);
+        assert.equal(await activeMode(), mode);
       }
     }
 
     await query("");
-    assert.equal(await page.locator('#rail [aria-pressed="true"]').getAttribute("data-mode"), "manage");
+    assert.equal(await activeMode(), "manage");
     await nav("bank");
     await input("Topics").selectOption("Migration");
     await input("Category").selectOption("coding");
@@ -260,7 +262,7 @@ async function check() {
     await count(2);
     await query("Which");
     await pressed("Cards · 3");
-    await button("Session review").click();
+    await link("Session review").click();
     assert.equal(await page.inputValue("#search"), "Which");
 
     await nav("bank");
@@ -268,7 +270,7 @@ async function check() {
     await button("Read multiple").click();
     assert.equal(await cards.count(), 5);
     assert.equal(await open.count(), 5);
-    await open.first().getByRole("button", { name: "Original review" }).click();
+    await open.first().getByRole("link", { name: "Original review" }).click();
     assert.match(await page.innerText("#reader .modalBody"), /Cedar original/);
     await page.keyboard.press("Escape");
     await page.locator("#reader").waitFor({state:"hidden"});

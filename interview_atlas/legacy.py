@@ -180,11 +180,11 @@ def _feature(page, ids):
         return None
     title = re.search(r"<h2>([^<]+)</h2>", block[0])
     body = re.search(r"<p>([^<]+)</p>", block[0])
-    found = re.findall(r"""listen\(['"]([\w-]+)['"],\s*(\d+),\s*['"]([^'"]+)['"]\)""", block[0])
+    found = re.findall(r"""listen\(['"]([\w-]+)['"],\s*(\d+(?:\.\d+)?),\s*['"]([^'"]+)['"]\)""", block[0])
     if not title or not body:
         return None
-    links = [dict(id=ids[i], t=int(t), label=html.unescape(label))
-             for i, t, label in found if i in ids]
+    links = [dict(id=ids[i], t=float(t) if "." in t else int(t), label=html.unescape(label))
+             for i, t, label in found if i in ids and math.isfinite(float(t))]
     return dict(title=html.unescape(title[1]), body=html.unescape(body[1]), links=links)
 
 
@@ -192,6 +192,22 @@ def _doc(root, data, key, ids, stats):
     title, _, relative = data["docs"][key]
     path = _file(root, relative, ".md")
     return dict(title=title, text=_links(path.read_text(encoding="utf-8-sig"), ids, stats, relative))
+
+
+def _shortcut_folders(snapshot):
+    # Link to the containing directories, never execute an imported shortcut.
+    return sorted({item.parent.relative_to(snapshot).as_posix() for item in snapshot.rglob("*")
+                   if item.suffix.lower() == ".lnk" and item.is_file()})
+
+
+def _worksheet(root, ids, refs):
+    filename = "复练清单.md"
+    if not (root / filename).is_file():
+        return None
+    raw = _file(root, filename, ".md").read_text(encoding="utf-8-sig")
+    # This document lives at the archive root, one level above the reports.
+    mapped = _links(raw, ids, {"timestamps": 0, "_refs": refs}, filename)
+    return mapped.replace("](../index.html#", "](index.html#")
 
 
 def _board(root, ids, refs):
@@ -337,6 +353,7 @@ def migrate(source, entry, out, edits, previous, counts):
                             segments=s["segments"], review=review))
         stats.pop("_refs")
         board = _board(source, ids, refs)
+        checklist = _worksheet(source, ids, refs)
         if board:
             stats["panels"] = len(board["panels"])
         catalog = []
@@ -360,8 +377,9 @@ def migrate(source, entry, out, edits, previous, counts):
             if code in CATEGORIES and isinstance(row, list) and len(row) >= 3 and isinstance(row[2], str)
         }
         return sessions, {**stats, "reports": reports, "featured": _feature(page, ids),
-                          "categoryDescriptions": descriptions,
+                          "categoryDescriptions": descriptions, "checklist": checklist,
                           "groupsByCode": data["groups"], "overview": board,
-                          "refs": refs.targets, "catalog": catalog}
+                          "refs": refs.targets, "catalog": catalog,
+                          "shortcutFolders": _shortcut_folders(out / SNAPSHOT)}
     except (KeyError, TypeError, IndexError, AttributeError, OverflowError) as error:
         raise ValueError("Incomplete or incompatible legacy archive.") from error

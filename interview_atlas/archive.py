@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 from statistics import median
+from urllib.parse import quote
 
 from .review import CATEGORIES
 from .static_board import static_board
@@ -147,12 +148,15 @@ def _question_bank(key, pairs, history=None):
     if description:
         content.append(_md(description))
     checklist = any(entry["name"] == "复练清单.md" for entry in (history or {}).get("catalog", []))
-    practice = ("[Checklist · 复练清单](../legacy-original/复练清单.md)" if checklist
+    practice = ("[Curated checklist · 人工复练清单](../legacy-original/复练清单.md)" if checklist
                 else "[Practice](../index.html#practice)")
     content.append("[Home](../index.html#home) · [Topic frequency](../index.html#report0) · " + practice)
     chapters = defaultdict(list)
     for s, card in pairs:
         chapters[card["topic"]].append((s, card))
+    order = (history or {}).get("groupsByCode", {}).values()
+    # Preserve curated chapter order. New topics follow in first-seen order.
+    chapters = {**{topic: chapters[topic] for topic in order if topic in chapters}, **chapters}
     if not chapters:
         content.append("No cards in this category yet.")
     else:
@@ -170,10 +174,21 @@ def _question_bank(key, pairs, history=None):
 def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
     """Regenerate offline indexes from the current sessions, including additions."""
     overview = ["# Interview Atlas · 我的面试档案", "[Reader · 打开网页](index.html#home)"]
+    manual = (history or {}).get("checklist")
+    auto = "自动复练清单" if manual is not None else "复练清单"
+    practice = f"[Automatic checklist · 自动复练清单]({auto}.md)"
+    if manual is not None:
+        practice = "[Curated checklist · 人工复练清单](复练清单.md) · " + practice
+    overview.append(practice)
+    featured = (history or {}).get("featured") or {}
+    if featured.get("links"):
+        overview.extend(["## " + _md(featured["title"]), _md(featured["body"]), " · ".join(
+            f"[{_md(item['label'])}](index.html#id={item['id']}&t={item['t']})"
+            for item in featured["links"])])
     guide = ["# Interview index · 面试知识库", "[All cards · 分类题库](分类题库.md) · "
-             "[Practice list · 复练清单](复练清单.md) · [Sessions · 场次清单](场次清单.csv)"]
+             + practice + " · [Sessions · 场次清单](场次清单.csv)"]
     questions = ["# Questions by tag · 分类题库", "[Home · 首页](index.html#home)"]
-    worksheet = ["# Practice list · 复练清单", "[Practice · 开始复练](index.html#practice)"]
+    worksheet = ["# Automatic checklist · 自动复练清单", "[Practice · 开始复练](index.html#practice)"]
     tags, topics, banks = defaultdict(list), defaultdict(list), defaultdict(list)
     output = {}
     shortcuts = []
@@ -194,7 +209,7 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
         audio_size = audio.stat().st_size if audio and audio.is_file() else 0
         writer.writerow([day, label, duration, len(s["segments"]), len(s["cards"]),
                          f"{size / 1048576:.2f}", f"{audio_size / 1048576:.2f}"])
-        links = [f"[Review · 复盘](04-reviews/{uid}.md)"]
+        links = [f"[Review · 复盘](04-reviews/{uid}.md)", f"[Read · 对照文字](index.html#id={uid}&t=0)"]
         for field, title in (("audio", "Audio"), ("plain", "TXT"), ("transcript", "Transcript")):
             if s.get(field):
                 links.append(f"[{title}]({s[field]})")
@@ -221,6 +236,9 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
                          f"{len({s['id'] for s, _ in pairs})} | {_md(desc)} |")
     overview.extend([table, " · ".join(f"[{k}](06-analysis/{k}.md)" for k in
                                         ("frequency", "gaps", "expression", "timeline"))])
+    if (history or {}).get("reports"):
+        overview.append(" · ".join(f"[{_md(r['title'])}](index.html#report{i})"
+                                   for i, r in enumerate(history["reports"])))
     guide.extend([table, "| Topic · 主题 | Sessions · 覆盖场次 | Q&A · 问答 |\n|---|---:|---:|"])
     for topic, pairs in topics.items():
         guide[-1] += f"\n| {_md(topic)} | {len({s['id'] for s, _ in pairs})} | {len(pairs)} |"
@@ -233,8 +251,16 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
         questions.append(f"## {_md(tag)} · {len(pairs)}")
         questions.extend(_card(s, c).replace("](../", "](") for s, c in pairs)
     for key, lines in (("我的面试档案", overview), ("面试知识库", guide),
-                       ("分类题库", questions), ("复练清单", worksheet)):
+                       ("分类题库", questions), (auto, worksheet)):
         output[key + ".md"] = "\n\n".join(lines)
+    if manual is not None:
+        output["复练清单.md"] = (manual.rstrip() + "\n\n---\n\n"
+                             "[Original · 人工原稿](legacy-original/复练清单.md) · "
+                             "[Automatic checklist · 自动复练清单](自动复练清单.md)")
+    folders = (history or {}).get("shortcutFolders", [])
+    for i, folder in enumerate(folders, 1):
+        relative = quote(folder) + "/" if folder != "." else ""
+        shortcuts.append(f"- [Original shortcuts · 旧版快捷方式 {i}](../../legacy-original/{relative})")
     if shortcuts:
         output["01-sources/recordings/README.md"] = (
             "# Original recordings · 原始录屏\n\n"

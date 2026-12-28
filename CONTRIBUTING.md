@@ -28,4 +28,6 @@ node tests/compat.cjs
 node tests/search.cjs
 node tests/playback.cjs
 node tests/parity.cjs
+node tests/scope.cjs
+node tests/notes.cjs
 ```

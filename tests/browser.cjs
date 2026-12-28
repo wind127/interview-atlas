@@ -70,7 +70,7 @@ async function check() {
     await page.fill(".quiz textarea", "Private practice draft");
     await click("Reveal answer");
     assert.match(await page.locator(".quiz .answer").innerText(), /Median dropped/);
-    await click("Sessions");
+    await page.locator('#rail a[data-mode="sessions"]').click();
     await click("Edit summary");
     await field("summary").fill("Verified by replay");
     await save();

@@ -1,8 +1,10 @@
-"""No-script reading view. Only internal, typed references can become links."""
+"""No-script reading view. Only typed references and validated credits become links."""
 
 from html import escape, unescape
 import re
 from urllib.parse import parse_qs, quote
+
+from .legacy_pages import is_credit
 
 
 _LINK = re.compile(r"\[([^\]\n]+)\]\((?:\.\./)?index\.html#([^)\s]*)\)")
@@ -64,8 +66,14 @@ def static_board(sessions, insights, history):
     for panel in panels:
         out.append("<section><h2>" + escape(panel["title"]) + "</h2>")
         table = False
+        listing = None
         for raw in panel["text"].splitlines():
             row = raw.strip()
+            item = re.match(r"^(-|\d+\.)\s+(.+)", row)
+            kind = ("ul" if item[1] == "-" else "ol") if item else None
+            if listing and listing != kind:
+                out.append(f"</{listing}>")
+                listing = None
             if row.startswith("|") and row.endswith("|"):
                 cells = re.split(r"(?<!\\)\|", row[1:-1])
                 if all(re.fullmatch(r"\s*:?-+:?\s*", cell) for cell in cells):
@@ -79,10 +87,21 @@ def static_board(sessions, insights, history):
             if table:
                 out.append("</table></div>")
                 table = False
-            if row:
+            if item:
+                if not listing:
+                    listing = kind
+                    out.append(f"<{listing}>")
+                out.append("<li>" + inline(item[2]) + "</li>")
+            elif row:
                 tag = "h3" if row.startswith("#") else "p"
                 out.append(f"<{tag}>" + inline(row.lstrip("# ")) + f"</{tag}>")
         if table:
             out.append("</table></div>")
+        if listing:
+            out.append(f"</{listing}>")
         out.append("</section>")
+    links = [f'<a href="{escape(c["href"])}" rel="noopener noreferrer" target="_blank">{escape(c["label"])}</a>'
+             for c in (legacy.get("overview") or {}).get("credits", []) if is_credit(c["href"])]
+    if links:
+        out.append("<footer>" + " · ".join(links) + "</footer>")
     return "\n".join(out) + "</main>"

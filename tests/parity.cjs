@@ -35,10 +35,49 @@ async function testLibrary(context) {
   assert.equal(page.url(), archive + "#home");
   await search.close();
 
+  await page.click(".spotlight .pickSwitch");
+  assert.equal(await page.locator('.spotlight a[href$="&t=5.25"]').count(), 1);
+  const routes = selector => page.locator(selector).evaluateAll(nodes => nodes.map(n => n.hash));
+  assert.deepEqual(await routes("#rail a[data-mode]"),
+    await page.locator("#rail [data-mode]").evaluateAll(nodes => nodes.map(n =>
+      "#" + ({videos:"video", transcripts:"text", sessions:"review", reports:"report"}[n.dataset.mode] || n.dataset.mode))));
+  assert.deepEqual(await routes(".coverage a.bar"), ["#bankS"]);
+  for (const hash of ["#report0","#report1","#report2","#report3"])
+    assert((await routes("a.reportTile")).includes(hash));
+  assert.deepEqual(await page.locator(".quickLinks a").evaluateAll(nodes =>
+    nodes.slice(1,3).map(n => decodeURIComponent(n.pathname).split("/").pop())), ["复练清单.md","自动复练清单.md"]);
+  const [category] = await Promise.all([
+    context.waitForEvent("page"), page.locator(".coverage a.bar").click({modifiers:["ControlOrMeta"]})
+  ]);
+  await category.waitForSelector(".bankDownloads");
+  assert.equal(category.url(), archive + "#bankS");
+  assert.equal(await category.locator('.bankCategories a[aria-current="page"]').getAttribute("href"), archive + "#bankS");
+  assert.equal(await category.locator(".bankCategories button:disabled").count(), 4);
+  assert.equal(page.url(), archive + "#home");
+  await category.close();
+  await page.click('#rail [data-mode="bank"]');
+  assert.deepEqual(await routes(".bankCategories a"), ["#bankS"]);
+  await page.click('#rail [data-mode="videos"]');
+  const folder = await page.locator('.quickLinks a[href*="legacy-original/"]').evaluate(n => n.href);
+  assert.equal(folder, pageURL("out/legacy-original/01 original #1") + "/");
+  assert(fs.statSync(fileURLToPath(folder)).isDirectory());
+  await page.click('#rail [data-mode="audio"]');
+  const link = page.locator('.sourceRow .actions a[href$="&t=0"]');
+  assert.match(await link.getAttribute("href"), /#id=\w{12}&t=0$/);
+  assert.equal(await page.locator(".sourceRow audio").count(), 1);
+  const [silent] = await Promise.all([context.waitForEvent("page"), link.click()]);
+  await silent.waitForSelector("#lines .segment");
+  assert(await silent.locator("#transport audio").evaluate(a => a.paused && a.currentTime === 0));
+  assert.equal(page.url(), archive + "#audio");
+  await silent.close();
+
   await page.click('#rail [data-mode="sessions"]');
+  assert(await page.locator(".reviewDirectory").evaluate(node => node.open));
+  await page.click(".reviewDirectory summary");
+  assert(await page.locator(".reviewDirectory .sourceTable").isHidden());
   await page.click(".reviewDirectory summary");
   await page.waitForSelector(".reviewDirectory .sourceRow:not(.headers)");
-  await page.locator(".reviewDirectory .actions button").last().click();
+  await page.locator('.reviewDirectory .actions a[href$="#review42"]').last().click();
   await page.waitForSelector("#reader[open]");
   assert.equal(page.url(), archive + "#review42");
   await page.keyboard.press("Escape");
@@ -67,12 +106,16 @@ async function testLibrary(context) {
   await page.goto(archive + "#bankS");
   const bank = await download(page, ".bankDownloads button");
   assert.match(bank, /\*\*[^*\n]+\*\* · availability/);
+  assert(bank.indexOf("## Planting") >= 0 && bank.indexOf("## Planting") < bank.indexOf("## Reservations"));
+  assert(bank.indexOf("| Planting |") >= 0 && bank.indexOf("| Planting |") < bank.indexOf("| Reservations |"));
   assert.match(bank, /\| Reservations \| 1 \|/);
   assert.match(bank, /\]\(\.\/legacy-original\/复练清单\.md\)/);
   assert.equal((bank.match(/#id=\w+&t=2&card=0/g) || []).length, 2);
   assert.match(bank, /\]\(\.\/index\.html#review42\)/);
   await page.goto(archive + "#overview");
   await page.waitForSelector(".ovBody a.citation");
+  assert.deepEqual(await page.locator("footer.quickLinks a").evaluateAll(nodes => nodes.map(n => n.href)),
+    ["https://github.com/example/orchard", "https://github.com/example/garden"]);
   const anchor = page.locator(".ovBody a.citation").first();
   assert.match(await anchor.getAttribute("href"), /#id=\w+&t=2/);
   const [copy] = await Promise.all([
@@ -88,6 +131,8 @@ async function testEdits(context) {
   const page = await context.newPage();
   const demo = pageURL("demo/index.html");
   await page.goto(demo + "#bankP");
+  assert.equal(await page.locator(".bankCategories a").count(), 5);
+  assert.equal(await page.locator('.bankCategories a[aria-current="page"]').getAttribute("href"), demo + "#bankP");
   const first = await page.locator("#atlas").evaluate(n => JSON.parse(n.textContent).sessions[0]);
   assert.equal(first.cards[0].t, 36);
   await page.getByRole("button", {name:"Edit card"}).first().click();
@@ -119,9 +164,12 @@ async function testStatic(context) {
     assert(await board.isVisible());
     assert.equal(await board.locator("section").count(), 5);
     assert.equal(await board.locator("img").count(), 0);
-    const urls = await board.locator("a").evaluateAll(nodes => nodes.map(n => n.href));
+    const urls = await board.locator("section a").evaluateAll(nodes => nodes.map(n => n.href));
     if (name.startsWith("out/")) {
       assert.equal(urls.length, 11);
+      assert.equal(await board.locator("ul li").count(), 5);
+      assert.deepEqual(await board.locator("footer a").evaluateAll(nodes => nodes.map(n => n.href)),
+        ["https://github.com/example/orchard", "https://github.com/example/garden"]);
       assert.equal(urls.filter(url => url.endsWith(".flac#t=2")).length, 5);
       assert.equal(await board.locator("table").count(), 1);
     }

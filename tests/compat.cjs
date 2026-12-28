@@ -47,9 +47,9 @@ async function main() {
     const open=async(hash,entry="index.html")=>{
       await p.goto(url("new/"+entry)+hash);
       await p.waitForURL(url("new/index.html")+hash);
-      await p.waitForSelector("#rail button");
+      await p.waitForSelector("#rail a[data-mode]");
     };
-    const active=async mode=>assert.equal(await p.locator('#rail [data-mode="'+mode+'"]').getAttribute("aria-pressed"),"true");
+    const active=async mode=>assert.equal(await p.locator('#rail [data-mode="'+mode+'"]').getAttribute("aria-current"),"page");
     await open("#review07","我的面试档案.html");
     const payload=await p.locator("#atlas").evaluate(n=>JSON.parse(n.textContent));
     const meta=payload.legacy;
@@ -91,7 +91,7 @@ async function main() {
     };
     const targets=body=>Array.from(body.matchAll(/\]\(([^)]+)\)/g),m=>m[1]);
     const readerDownload="#reader .modalFoot button";
-    await p.getByRole("button",{name:"人工复盘原文"}).first().click();
+    await p.getByRole("link",{name:"人工复盘原文"}).first().click();
     await route("#review07");
     const reviewMd=await readMarkdown(readerDownload);
     assert(reviewMd.includes("](./index.html#id="));

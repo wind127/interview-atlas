@@ -3,15 +3,22 @@ const overview=(()=>{
   const imported=legacy.overview?.panels?.length?legacy.overview:null;
   const themes=['blueprint','shadcn','paper'],schemes=['auto','light','dark'];
   const format='interview-atlas-notes-v1',oldFormat='interview-atlas-legacy-notes-v1';
-  const archiveIds=sessions.map(s=>s.id).sort().join('.');
-  const storageKey='interview-atlas:notes:v1:'+location.pathname+':'+archiveIds;
+  const keys=sessions.map(s=>s.id).sort(),archiveIds=keys.join('.');
+  // Legacy imports can reuse session numbers. A revision identifies the source
+  // material and survives card edits. Never restore solely by filename/number.
+  const archiveIdentity=Object.fromEntries(sessions.map(s=>[s.id,s.raw.revision||'']).sort(([a],[b])=>a.localeCompare(b)));
+  const oldKey='interview-atlas:notes:v1:'+location.pathname+':'+archiveIds;
+  const scope=location.pathname+':'+JSON.stringify(archiveIdentity);
+  const storageKey='interview-atlas:notes:v2:'+scope,prefsKey='interview-atlas:display:v1:'+scope;
+  const draftKey='interview-atlas:pending-comment:v1:'+scope;
+  let recovering=false,detachedDraft;
   const kinds=()=>({suggestion:T('Suggestion','建议'),keep:T('Keep','保留'),question:T('Question','疑问'),concern:T('Concern','关注')});
   const comment=()=>T('Comment','评论');
   const tag=kind=>kind==='comment'?comment():kinds()[kind];
   const sourceLabel=origin=>origin==='original'?T('Original','历史原文'):T('Current','本次生成');
   const backupName=()=>T('Export notes JSON','导出批注 JSON');
   const unmatchedTitle=()=>T('Unmatched legacy notes','未匹配的旧版批注');
-  let source=imported?'original':'current',index=0,warning='',expanded=false,showAll=false,state;
+  let source=imported?'original':'current',index=0,warning='',expanded=false,showAll=!!imported,state,previous;
 
   // Quote identity keeps a mark attached across insertions. Never move it to
   // different prose just because the new paragraph happens to have the same index.
@@ -30,14 +37,28 @@ const overview=(()=>{
     valid(kind==='comment'?note.trim():typeof kind==='string'&&Object.hasOwn(kinds(),kind));
     return {key,kind,note};
   }
+  function preferences({theme,scheme,marking}){
+    valid(themes.includes(theme)&&schemes.includes(scheme));
+    valid(marking===undefined||typeof marking==='boolean');
+    return {theme,scheme,marking:marking??state.marking};
+  }
+  function verifySource(data){
+    valid(typeof data.archiveIds==='string');
+    const ids=data.archiveIds?data.archiveIds.split('.'):[];
+    valid(new Set(ids).size===ids.length&&(ids.length?ids.every(id=>Object.hasOwn(archiveIdentity,id)):!keys.length));
+    if(data.archiveIdentity===undefined)return false;
+    const map=data.archiveIdentity;
+    valid(map&&typeof map==='object'&&!Array.isArray(map)&&Object.keys(map).length===ids.length);
+    valid(ids.every(id=>Object.hasOwn(map,id)&&typeof map[id]==='string'&&
+      (!map[id]||!archiveIdentity[id]||map[id]===archiveIdentity[id])));
+    return !!ids.length&&ids.every(id=>map[id]&&archiveIdentity[id]);
+  }
   function parseBackup(data){
-    valid(data.format===format&&themes.includes(data.theme)&&schemes.includes(data.scheme));
-    // Allow an explicit import into an expanded archive, never an unrelated one.
-    const currentIds=new Set(sessions.map(s=>s.id));
-    valid(data.archiveIds===archiveIds||typeof data.archiveIds==='string'&&data.archiveIds.split('.').every(id=>currentIds.has(id)));
+    valid(data.format===format);
+    verifySource(data);
     valid(Array.isArray(data.notes));
     const ids=new Set();
-    const notes=data.notes.map(({origin,panel,kind,note,quote,occurrence,legacyKey,id})=>{
+    const notes=data.notes.map(({origin,panel,kind,note,quote,occurrence,legacyKey,id,versionOf,priorAnchors})=>{
       valid((origin==='current'||origin==='original'&&imported)&&Number.isInteger(panel)&&panel>=0&&panel<(origin==='original'?imported.panels.length:5));
       valid(typeof note==='string'&&typeof quote==='string'&&Number.isSafeInteger(occurrence)&&occurrence>=0);
       valid(kind==='comment'?note.trim()&&!quote:typeof kind==='string'&&Object.hasOwn(kinds(),kind)&&quote);
@@ -49,12 +70,23 @@ const overview=(()=>{
         valid(typeof id==='string'&&/^[a-f0-9]{32}$/.test(id)&&!ids.has(id));
         ids.add(id);entry.id=id;
       }
+      if(priorAnchors!==undefined){
+        valid(Array.isArray(priorAnchors)&&kind!=='comment');
+        entry.priorAnchors=priorAnchors.map(({panel,quote,occurrence})=>{
+          valid(Number.isInteger(panel)&&panel>=0&&panel<(origin==='original'?imported.panels.length:5));
+          valid(typeof quote==='string'&&quote&&Number.isSafeInteger(occurrence)&&occurrence>=0);
+          return {panel,quote,occurrence};
+        });
+      }
+      if(versionOf!==undefined){
+        valid(id&&typeof versionOf==='string'&&/^[a-f0-9]{32}$/.test(versionOf)&&versionOf!==id);
+        entry.versionOf=versionOf;
+      }
       return entry;
     });
     const unmatched=data.unmatched===undefined?[]:data.unmatched;
     valid(Array.isArray(unmatched)&&(!unmatched.length||imported));
-    valid(data.marking===undefined||typeof data.marking==='boolean');
-    return {format,archiveIds,theme:data.theme,scheme:data.scheme,marking:data.marking??state?.marking??true,notes,
+    return {format,archiveIds,archiveIdentity,...preferences(data),notes,
       unmatched:unmatched.map(({key,kind,note})=>legacyEntry(key,kind,note))};
   }
   function fromLegacy(data){
@@ -107,19 +139,156 @@ const overview=(()=>{
     return parseBackup({...state,notes,unmatched});
   }
   function restore(){
-    state={format,archiveIds,theme:'paper',scheme:'light',marking:true,notes:[],unmatched:[]};
+    state={format,archiveIds,archiveIdentity,theme:'paper',scheme:'light',marking:!imported,notes:[],unmatched:[]};
+    state=latest();
     try{
-      const stored=localStorage.getItem(storageKey);
-      if(stored!==null)state=parseBackup(JSON.parse(stored));
+      previous=localStorage.getItem(oldKey);
+      const prefs=localStorage.getItem(prefsKey);
+      if(prefs!==null)Object.assign(state,preferences(JSON.parse(prefs)));
     }catch{warning='read'}
   }
-  function persist(value=state){
-    if(warning==='read')return;
-    try{localStorage.setItem(storageKey,JSON.stringify(value));warning=''}
+  function savePreferences(){
+    try{localStorage.setItem(prefsKey,JSON.stringify(preferences(state)))}
     catch{warning='write'}
   }
+  // Once a read or write fails, keep the working copy exportable. A later
+  // change must never overwrite the saved records with a partial snapshot.
+  function latest(){
+    if(warning)return state;
+    try{
+      const raw=localStorage.getItem(storageKey);
+      if(raw===null)return {...state,notes:[],unmatched:[]};
+      const data=JSON.parse(raw);
+      valid(data.archiveIds===archiveIds&&data.archiveIdentity!==undefined);
+      return parseBackup({...data,...preferences(state)});
+    }catch{warning='read';return state}
+  }
+  function waitForSave(event){
+    event.preventDefault();event.returnValue=true;
+  }
+  async function changeNotes(change,committed){
+    // Serialize the read/compare/write together, including autosave and discard.
+    // Browsers without Web Locks still re-read before every synchronous change.
+    const commit=()=>{
+      const current=latest(),next=change(current);
+      state=next||current;
+      if(next&&!warning){
+        const {notes,unmatched}=next;
+        try{localStorage.setItem(storageKey,JSON.stringify({format,archiveIds,archiveIdentity,notes,unmatched}))}
+        catch{warning='write'}
+      }
+      committed?.(!!next);
+      return !!next;
+    };
+    const root=page.querySelector('.ov');
+    if(root){
+      root.inert=true;
+      root.setAttribute('aria-busy','true');
+      notice(T('Saving…','正在保存…'));
+    }
+    window.addEventListener('beforeunload',waitForSave);
+    try{
+      if(!navigator.locks)return commit();
+      return await navigator.locks.request(storageKey,commit);
+    }catch(error){
+      if(error.name!=='SecurityError')throw error;
+      warning='lock';
+      return commit();
+    }finally{
+      if(root){
+        root.inert=false;
+        root.removeAttribute('aria-busy');
+        notice('');
+      }
+      window.removeEventListener('beforeunload',waitForSave);
+    }
+  }
+  const content=({origin,panel,kind,note,quote,occurrence,legacyKey,key})=>
+    JSON.stringify([origin,panel,kind,note,quote,occurrence,legacyKey,key]);
+  const same=(a,b)=>a.id===b.id&&a.versionOf===b.versionOf&&content(a)===content(b);
+  function revise(current,before,after){
+    const notes=current.notes.slice();
+    if(before){
+      const i=notes.findIndex(n=>same(n,before));
+      if(i<0)return null;
+      if(after)notes[i]=after;
+      else notes.splice(i,1);
+    }else if(after){
+      if(after.id&&notes.some(n=>n.id===after.id))return null;
+      notes.push(after);
+    }
+    return {...current,notes};
+  }
+  function replaceNote(before,after){
+    return changeNotes(current=>revise(current,before,after));
+  }
+  // A reload can destroy the document before an asynchronous Web Lock is
+  // granted. Journal the latest input synchronously, separately for each tab
+  // and archive. Its precondition is the last *durable* version, not a queued one.
+  function clearDraft(){
+    try{sessionStorage.removeItem(draftKey)}catch{}
+  }
+  function stageDraft(before,after,discard){
+    if(!before&&!after||before&&after&&same(before,after)){clearDraft();return true}
+    try{
+      sessionStorage.setItem(draftKey,JSON.stringify({before:before||null,after:after||null,discard}));
+      return true;
+    }catch{clearDraft();return false}
+  }
+  function recoverComment(){
+    let draft;
+    try{
+      draft=JSON.parse(sessionStorage.getItem(draftKey));
+      if(!draft)return;
+      const check=n=>{
+        if(n===null)return null;
+        valid(n.kind==='comment');
+        return parseBackup({...state,notes:[n],unmatched:[]}).notes[0];
+      };
+      draft.before=check(draft.before);
+      draft.after=check(draft.after);
+      valid(draft.before||draft.after?.id);
+      if(draft.before&&draft.after)valid(draft.before.id===draft.after.id);
+    }catch{return}
+    const {before,after,discard}=draft;
+    recovering=true;
+    changeNotes(current=>revise(current,before,after),saved=>{
+      // If a peer changed or removed the original, keep the draft separate.
+      if(!saved&&!discard&&after&&!state.notes.some(n=>same(n,after)))detachedDraft=after;
+      if(!warning&&!detachedDraft)clearDraft();
+    }).then(()=>{
+      recovering=false;
+      if(mode==='overview')draw(false);
+    });
+  }
+  function unresolvedComment(entry){
+    const done=()=>{detachedDraft=null;clearDraft();draw(false)};
+    return el('section','ovUnmatched',el('strong','',conflictHint()),
+      el('p','',T('Unsaved comment','未保存的评论')+' · '+panels(entry.origin)[entry.panel].title),
+      el('p','',entry.note),el('div','ovTools',
+        btn('ovPrimary',T('Save a copy','另存一份'),async()=>{
+          await replaceNote(null,{...entry,id:noteId()});
+          done();
+        }),
+        btn('readLink',T('Discard draft','放弃草稿'),done)));
+  }
+  function conflictHint(){
+    return T('Another tab changed or deleted this entry. Its changes were kept.',
+      '另一标签页已修改或删除这条批注，已保留该标签页的操作。');
+  }
+  function notice(message){
+    const status=page.querySelector('.ovStatus');
+    if(status)status.textContent=message;
+  }
+  window.addEventListener('storage',event=>{
+    if(event.key===storageKey)notice(T('Another tab changed notes. Reopen this view to refresh.',
+      '其他标签页已更新批注，重新进入此页可查看。'));
+  });
   function storageHint(){
-    if(warning)return T('Browser storage unavailable. Export notes JSON before closing.','无法读写浏览器存储。关闭前请导出批注 JSON。');
+    if(warning)return T('Browser storage unavailable. Changes in this tab may be unsaved. Export notes JSON before closing.',
+      '浏览器存储异常，本页的修改可能未保存。关闭前请导出批注 JSON。');
+    if(!verifySource(state))return T('Source identity unavailable. Verify the source before using these notes.',
+      '缺少档案来源标识，请核对来源后再使用批注。');
     return T('Saved in this browser for this archive. Export notes separately when moving to a new build.',
       '批注保存在本浏览器中。更换知识库版本前，请单独导出批注。');
   }
@@ -176,9 +345,19 @@ const overview=(()=>{
     for(const origin of imported?['original','current']:['current']){
       panels(origin).forEach((p,panel)=>{
         const key=p.id||sourceLabel(origin)+' '+String.fromCharCode(65+panel);
-        for(const n of state.notes.filter(n=>n.origin===origin&&n.panel===panel)){
+        const notes=state.notes.filter(n=>n.origin===origin&&n.panel===panel);
+        if(!notes.length)return;
+        const targets=blocks(markdown(p.text));
+        const rank=n=>{
+          const i=targets.findIndex(t=>t.quote===n.quote&&t.occurrence===n.occurrence);
+          return i<0?targets.length:i;
+        };
+        for(const n of notes.sort((a,b)=>rank(a)-rank(b))){
           if(n.kind==='comment')comments.push('- **'+key+' · '+p.title+'**',...quote(n.note));
-          else marks.push('- **'+key+' · '+tag(n.kind)+'** "'+n.quote.replace(/\s+/g,' ')+'"',...quote(n.note));
+          else{
+            const text=n.quote.replace(/\s+/g,' ');
+            marks.push('- **'+key+' · '+tag(n.kind)+'** "'+(text.length>60?text.slice(0,60).trimEnd()+'…':text)+'"',...quote(n.note));
+          }
         }
       });
     }
@@ -237,20 +416,36 @@ const overview=(()=>{
     const isComment=entry.kind==='comment',note=named(el('textarea'),isComment?comment():T('Note','备注'));
     note.value=entry.note;note.rows=5;
     const body=el('div','modalBody field');
-    let kind=entry.kind;
-    const preview=()=>{
-      const saved={...entry,kind,note:note.value};
-      return existing?state.notes.map(n=>n===existing?saved:n):[...state.notes,saved];
-    };
+    let kind=entry.kind,last=existing,durable=existing,queue,desired,staged;
+    const preview=()=>({...entry,kind,note:note.value});
+    function write(value,discard=false){
+      if(!isComment)return replaceNote(existing,value);
+      desired=value;
+      staged=stageDraft(durable,desired,discard);
+      // Consecutive keystrokes waiting on the same lock share one commit.
+      // Advance the baseline inside that lock, before the next input event.
+      if(!queue)queue=Promise.resolve().then(()=>changeNotes(current=>revise(current,last,desired),saved=>{
+        queue=null;
+        if(saved){
+          last=desired;
+          if(!warning){durable=desired;clearDraft()}
+        }else if(discard)clearDraft();
+      }));
+      return queue;
+    }
     const hint=el('small');hint.setAttribute('role','status');
     function update(){
       apply.disabled=!kind||isComment&&!note.value.trim();
-      // Keep the pre-edit state in memory for Cancel. Each keystroke replaces
-      // the same slot in storage, so a reload sees exactly one comment.
       if(isComment){
-        persist(apply.disabled?state:{...state,notes:preview()});
-        hint.textContent=warning?storageHint():T('Saved automatically in this browser.','已在本浏览器自动保存。');
-        if(!warning)return;
+        hint.textContent=T('Saving…','正在保存…');
+        const pending=write(apply.disabled?existing:preview(),apply.disabled);
+        if(!staged)hint.textContent=T('Wait for saving to finish before reloading.','请等保存完成后再刷新。');
+        pending.then(saved=>{
+          if(queue)return;
+          hint.textContent=!saved?conflictHint():warning?storageHint():T('Saved automatically in this browser.','已在本浏览器自动保存。');
+          if(warning||!saved)watchChanges();
+        });
+        return;
       }
       watchChanges();
     }
@@ -259,16 +454,29 @@ const overview=(()=>{
       body.append(el('div','modalHint',entry.quote),options);
     }
     note.placeholder=isComment?T('What stood out in this panel?','对这个面板有什么看法？'):T('Optional note','添加备注（选填）');
-    const apply=btn('action',T('Save','保存'),()=>{
-      state.notes=preview();
-      closeEditor();persist();refresh(anchor);
+    const finish=()=>{closeEditor();refresh(anchor)};
+    const apply=btn('action',T('Save','保存'),async()=>{
+      const value=preview();
+      apply.disabled=true;
+      if(await write(value)){finish();return}
+      apply.disabled=false;
+      ask(T('Save a separate copy?','另存一份批注？'),conflictHint()+' '+T('Keep your text as a new entry?','要把你的内容另存为新批注吗？'),
+        T('Save a copy','另存一份'),async()=>{
+          await replaceNote(null,{...value,id:noteId()});
+          if(isComment)clearDraft();
+          finish();
+        });
     });
     const title=isComment?comment():T('Annotate paragraph','段落标注');
     body.append(note);
     if(isComment){
       body.append(hint);
-      // A reload can start before the asynchronous dialog close event.
-      rollbackEdit=()=>persist();
+      // Only roll back our own last autosave. A peer's edits or deletion win.
+      rollbackEdit=async()=>{
+        const saved=await write(existing,true);
+        refresh(anchor);
+        if(!saved)notice(conflictHint());
+      };
     }
     editor.replaceChildren(heading('editor',title,panels(entry.origin)[entry.panel].title,dismissEditor),body,
       el('div','modalFoot',btn('outline',T('Cancel','取消'),dismissEditor),apply));
@@ -284,42 +492,92 @@ const overview=(()=>{
     const ids=new Set(existing.map(n=>n.id).filter(Boolean));
     const known=new Set(incoming.map(n=>n.id).filter(Boolean));
     const counts=new Map();
-    const value=({id,...fields})=>JSON.stringify(fields);
     for(const n of existing){
       if(known.has(n.id))continue;
-      const key=value(n);
+      const key=content(n);
       if(!counts.has(key))counts.set(key,{anonymous:0,identified:0});
       counts.get(key)[n.id?'identified':'anonymous']++;
     }
     return incoming.filter(n=>{
       if(ids.has(n.id))return false;
-      const copies=counts.get(value(n));
+      const copies=counts.get(content(n));
       if(!n.id&&copies?.identified){copies.identified--;return false}
       if(copies?.anonymous){copies.anonymous--;return false}
       return true;
     });
   }
-  function legacyPreview(incoming){
+  function legacyPreview(incoming,old){
     const first=incoming.notes[0]??incoming.unmatched[0];
-    const panel=imported.panels[first?.panel];
-    const destination=panel?panel.id+' · '+panel.title:unmatchedTitle();
+    const panel=first?.origin&&panels(first.origin)[first.panel];
+    const destination=panel?(panel.id||sourceLabel(first.origin))+' · '+panel.title:unmatchedTitle();
     const sample=(first?.note||first?.quote||first?.key||'').slice(0,96);
-    return T('This legacy file has no archive ID. Check that it belongs to this archive before importing. ',
-      '旧版文件没有档案 ID，无法自动核对来源。请确认批注属于当前知识库后再导入。')+
+    return (old?T('This legacy file has no archive ID. ','旧版文件没有档案 ID。'):'')+
+      T('The source cannot be verified. Check that these notes belong to this archive before importing. ',
+        '无法自动核对来源，请确认批注属于当前知识库后再导入。')+
       (first?T('Preview','预览')+' · '+destination+' · “'+sample+'” ':'');
+  }
+  // A split version gets its own ID but still belongs to the original note.
+  // Compare both directions, even if the original was subsequently deleted.
+  const family=n=>n.versionOf||n.id;
+  const sameVersion=(a,b)=>!!a.id&&family(a)===family(b)&&content(a)===content(b);
+  const usedToMatch=(a,b)=>a.priorAnchors?.some(anchor=>content({...a,...anchor})===content(b));
+  function reconcile(existing,incoming){
+    const notes=existing.slice(),extra=[],alternates=[];
+    const ids=new Set(existing.map(n=>n.id).filter(Boolean));
+    const reserved=new Set(incoming.map(n=>n.id).filter(Boolean));
+    const consumed=new Set();
+    // Exact identities take precedence over anonymous matches. Adopt an ID
+    // once so later files cannot repeatedly claim the same anonymous record.
+    for(const n of incoming){
+      if(n.id&&ids.has(n.id))continue;
+      const alternate=n.id&&existing.find(e=>sameVersion(e,n));
+      if(alternate){
+        alternates.push([alternate,n]);
+        consumed.add(alternate);
+        continue;
+      }
+      const i=existing.findIndex(e=>!reserved.has(e.id)&&!consumed.has(e)&&(!e.id||!n.id)&&
+        (content(e)===content(n)||usedToMatch(e,n)||usedToMatch(n,e)));
+      if(i<0){extra.push(n);continue}
+      const prior=existing[i];
+      consumed.add(prior);
+      if(usedToMatch(n,prior))notes[i]={...prior,...n};
+      else if(n.id)notes[i]={...n,...prior};
+    }
+    return {notes,extra,alternates};
+  }
+  function compareVersions(existing,incoming){
+    const conflicts=new Map(),local=new Map(existing.filter(n=>n.id).map(n=>[n.id,n]));
+    for(const entry of incoming){
+      const current=local.get(entry.id);
+      if(!current||content(current)===content(entry))continue;
+      // A previous "keep both" assigned a fresh ID to this exact version.
+      if(existing.some(n=>sameVersion(n,entry)))continue;
+      conflicts.set(entry.id,entry);
+    }
+    const describe=n=>[sourceLabel(n.origin),panels(n.origin)[n.panel].title,tag(n.kind),
+      n.legacyKey,n.quote&&'#'+(n.occurrence+1)+' '+n.quote,n.note].filter(Boolean).join(' · ');
+    const lines=[];
+    for(const [id,n] of conflicts){
+      lines.push(T('Local','本地')+' · '+describe(local.get(id)),T('Incoming','导入')+' · '+describe(n));
+    }
+    const summary=lines.length?'\n'+T('Conflicting versions','同一批注的版本冲突')+' · '+conflicts.size+'\n'+lines.join('\n'):'';
+    return {conflicts,summary};
   }
   async function importFile(file,status){
     if(!file)return;
     try{
-      const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''));
+      const data=JSON.parse((typeof file==='string'?file:await file.text()).replace(/^\uFEFF/,''));
       const old=data.format===oldFormat;
       const incoming=old?fromLegacy(data):parseBackup(data);
-      const extra=additions(state.notes,incoming.notes);
+      const baseline=latest();
+      const {conflicts,summary}=compareVersions(baseline.notes,incoming.notes);
+      const {notes:merged,extra,alternates}=reconcile(baseline.notes,incoming.notes);
       const attached=notes=>notes.filter(n=>n.legacyKey).map(n=>legacyEntry(n.legacyKey,n.kind,n.note));
       // An attachment can arrive before or after the old backup. Retire only
       // the matching key, kind and text, preserving alternate comments.
-      const retained=additions(attached(extra),state.unmatched);
-      const localOnly=additions(incoming.notes.filter(n=>n.legacyKey),state.notes.filter(n=>n.legacyKey));
+      const retained=additions(attached(extra),baseline.unmatched);
+      const localOnly=additions(incoming.notes.filter(n=>n.legacyKey),baseline.notes.filter(n=>n.legacyKey));
       const unmatched=additions([...attached(localOnly),...retained],incoming.unmatched);
       if(!status.isConnected)return;
       let changed=0;
@@ -332,22 +590,84 @@ const overview=(()=>{
         });
       }
       const count=extra.length+unmatched.length;
-      const message=T('Add '+count+' new entries and load display settings. Existing notes will be kept.',
-        '新增 '+count+' 条批注，并载入显示设置。已有批注会保留。');
+      const message=conflicts.size?
+        T('Choose how to handle conflicting versions below. Import will also load display settings and '+count+' other new entries.',
+          '请核对下列冲突并选择处理方式。导入时还会载入显示设置和另外 '+count+' 条新批注。'):
+        T('Add '+count+' new entries and load display settings.','新增 '+count+' 条批注，并载入显示设置。');
       const missing=unmatched.length?T(' '+unmatched.length+' unmatched entries will be kept separately for review.',
         '其中 '+unmatched.length+' 条无法匹配，将单独保留，供核对后重新关联。'):'';
       const warning=changed?T(' '+changed+' marks no longer match the text. Their quotes will remain in Notes.',
         '其中 '+changed+' 条标注未匹配到原段落，原引文将保留在批注中。'):'';
-      ask(T('Import notes?','导入批注？'),(old?legacyPreview(incoming):'')+message+warning+missing,
-        T('Import','导入'),()=>{
-          state={...incoming,notes:[...state.notes,...extra],unmatched:[...retained,...unmatched]};
+      const check=old||!verifySource(data)?legacyPreview(incoming,old):'';
+      let choice='both';
+      ask(T('Import notes?','导入批注？'),check+message+warning+missing+summary,
+        T('Import','导入'),async()=>{
+          const saved=await changeNotes(current=>{
+            // The decision applies only to the versions the user inspected.
+            if(JSON.stringify([baseline.notes,baseline.unmatched])!==JSON.stringify([current.notes,current.unmatched]))return null;
+            const notes=merged.map(n=>choice==='incoming'&&conflicts.has(n.id)?conflicts.get(n.id):n);
+            if(choice==='both')for(const n of conflicts.values())notes.push({...n,id:noteId(),versionOf:family(n)});
+            if(choice==='incoming')for(const [prior,n] of alternates){
+              // Replacing a primary can remove the very version that matched
+              // the incoming alternate. Keep its copy from the same file.
+              if(conflicts.has(prior.id)&&!notes.some(e=>sameVersion(e,n)))notes.push(n);
+            }
+            return {...incoming,notes:[...notes,...extra],unmatched:[...retained,...unmatched]};
+          });
+          if(!saved){
+            draw(false);
+            notice(T('Notes changed in another tab. Nothing was imported. Preview the file again.',
+              '其他标签页已更新批注，本次未导入。请重新预览文件。'));
+            return;
+          }
           if(old){source='original';index=extra[0]?.panel??0}
-          persist();draw();
+          savePreferences();draw();
         });
+      if(conflicts.size){
+        const select=dropdown(T('Resolve conflicts','处理所有版本冲突'),[
+          ['both',T('Keep both versions','两版都保留')],['local',T('Keep local versions','保留本地版本')],
+          ['incoming',T('Replace with incoming versions','采用导入版本，替换本地版本')]],choice,v=>choice=v);
+        confirmBox.querySelector('.modalFoot').prepend(select);
+      }
     }catch{
       status.textContent=T('Invalid notes or incompatible archive. Nothing was imported.',
         '批注格式有误或知识库不匹配。未导入任何内容。');
     }
+  }
+  function attach(entry,legacy){
+    const {kind,note,key}=entry,origin=legacy?'original':entry.origin;
+    const choices=[],labels=[['',T('Choose a destination','选择关联位置')]];
+    panels(origin).forEach((p,panel)=>{
+      const targets=kind==='comment'?[{quote:'',occurrence:0}]:blocks(markdown(p.text)).filter(b=>b.quote);
+      targets.forEach(({quote,occurrence},i)=>{
+        labels.push([String(choices.length),p.title+(quote?' · '+(i+1)+' · '+quote:'')]);
+        const base=legacy?{origin,kind,note,legacyKey:key}:entry;
+        const next={...base,panel,quote,occurrence};
+        if(!legacy&&!entry.id&&entry.quote){
+          const anchor={panel:entry.panel,quote:entry.quote,occurrence:entry.occurrence};
+          next.priorAnchors=[...entry.priorAnchors??[],anchor];
+        }
+        choices.push(next);
+      });
+    });
+    let choice;
+    const select=dropdown(T('Destination','关联位置'),labels,'',v=>{choice=choices[v];apply.disabled=!choice});
+    const apply=btn('action',T('Attach','关联'),async()=>{
+      apply.disabled=true;
+      const saved=legacy?await changeNotes(current=>{
+        const unmatched=current.unmatched.slice(),i=unmatched.findIndex(n=>same(n,entry));
+        if(i<0)return null;
+        unmatched.splice(i,1);
+        return {...current,unmatched,notes:[...current.notes,choice]};
+      }):await replaceNote(entry,choice);
+      if(saved){source=origin;index=choice.panel}
+      closeEditor();draw();
+      if(!saved)notice(conflictHint());
+    });
+    apply.disabled=true;
+    editor.replaceChildren(heading('editor',tag(kind),key||entry.quote,closeEditor),el('div','modalBody field',el('p','',note),select),
+      el('div','modalFoot',btn('outline',T('Cancel','取消'),closeEditor),apply));
+    editor.showModal();
   }
   function unmatchedNotes(){
     const area=el('section','ovUnmatched',el('h3','',unmatchedTitle()+' · '+state.unmatched.length),
@@ -357,61 +677,47 @@ const overview=(()=>{
       const {key,kind,note}=entry;
       const card=el('div','ovNote',el('strong','',tag(kind)),el('p','ovQuote',key),el('p','',note));
       card.dataset.kind=kind;
-      card.append(btn('readLink',T('Attach','关联'),()=>{
-        const choices=[],labels=[['',T('Choose a destination','选择关联位置')]];
-        imported.panels.forEach((p,panel)=>{
-          const targets=kind==='comment'?[{quote:'',occurrence:0}]:blocks(markdown(p.text)).filter(b=>b.quote);
-          targets.forEach(({quote,occurrence},i)=>{
-            labels.push([String(choices.length),p.title+(quote?' · '+(i+1)+' · '+quote:'')]);
-            choices.push({origin:'original',panel,kind,note,quote,occurrence,legacyKey:key});
-          });
-        });
-        let choice;
-        const select=dropdown(T('Destination','关联位置'),labels,'',v=>{choice=choices[v];apply.disabled=!choice});
-        const apply=btn('action',T('Attach','关联'),()=>{
-          state.unmatched=state.unmatched.filter(n=>n!==entry);
-          state.notes.push(choice);
-          source='original';index=choice.panel;closeEditor();persist();draw();
-        });
-        apply.disabled=true;
-        editor.replaceChildren(heading('editor',tag(kind),key,closeEditor),el('div','modalBody field',el('p','',note),select),
-          el('div','modalFoot',btn('outline',T('Cancel','取消'),closeEditor),apply));
-        editor.showModal();
-      }));
+      card.append(btn('readLink',T('Attach','关联'),()=>attach(entry,true)));
       area.append(card);
     }
     return area;
   }
   function noteCard(entry,target,fallback){
-    const remove=()=>ask(T('Delete this entry?','删除这条批注？'),entry.note||entry.quote,T('Delete','删除'),()=>{
-      state.notes=state.notes.filter(n=>n!==entry);persist();refresh(fallback);
+    const remove=()=>ask(T('Delete this entry?','删除这条批注？'),entry.note||entry.quote,T('Delete','删除'),async()=>{
+      const saved=await replaceNote(entry,null);
+      refresh(fallback);
+      if(!saved)notice(conflictHint());
     });
     const card=el('div','ovNote',el('strong','',tag(entry.kind)));
     card.dataset.kind=entry.kind;
     if(target)card.append(btn('ovQuote',entry.quote,()=>{target.scrollIntoView({block:'center'});target.focus({preventScroll:true})}));
-    else if(entry.quote)card.append(el('p','ovQuote',entry.quote),el('small','',T('Paragraph changed','原段落有变动')));
+    else if(entry.quote)card.append(el('p','ovQuote',entry.quote),el('small','',T('Paragraph changed','原段落有变动')),
+      btn('readLink',T('Attach','关联'),()=>attach(entry,false)));
     if(entry.note)card.append(el('p','',entry.note));
     card.append(el('div','ovTools',btn('readLink ovEdit',T('Edit','编辑'),e=>annotate(null,entry,entry.panel,e.currentTarget),'pencil'),btn('readLink',T('Delete','删除'),remove)));
     return card;
   }
   const markLabel=n=>tag(n.kind)+(n.note?' · '+n.note:'');
   return function overview(){
-    if(!state)restore();
+    if(!state){restore();recoverComment()}
+    else state=latest();
+    if(recovering){page.append(el('p','',T('Restoring comment…','正在恢复评论…')));return}
     const root=el('section','ov'),list=panels(source);
     const status=el('small','ovStatus');status.setAttribute('role','status');
     const hint=el('small','');
     function paint(){
       root.dataset.theme=state.theme;root.dataset.scheme=state.scheme;
       root.classList.toggle('ovReadOnly',!state.marking);
-      hint.textContent=storageHint();hint.classList.toggle('ovWarning',!!warning);
+      for(const b of root.querySelectorAll('.ovInline button'))b.setAttribute('aria-disabled',!state.marking);
+      hint.textContent=storageHint();hint.classList.toggle('ovWarning',!!warning||!verifySource(state));
     }
     paint();
     const tools=el('div','ovTools');
     if(imported)tools.append(dropdown(T('Source','概览版本'),['original','current'].map(k=>[k,sourceLabel(k)]),source,v=>{source=v;index=0;draw()}));
     tools.append(dropdown(T('Theme','主题'),[['paper',T('Paper','纸张')],['blueprint',T('Blueprint','蓝图')],['shadcn',T('Minimal','简约')]],
-      state.theme,v=>{state.theme=v;persist();paint()}),
+      state.theme,v=>{state.theme=v;savePreferences();paint()}),
       dropdown(T('Appearance','明暗模式'),[['auto',T('System','跟随系统')],['light',T('Light','浅色')],['dark',T('Dark','深色')]],
-      state.scheme,v=>{state.scheme=v;persist();paint()}));
+      state.scheme,v=>{state.scheme=v;savePreferences();paint()}));
     const tabs=el('nav','ovTabs');
     tabs.setAttribute('aria-label',T('Panels','概览面板'));
     const entries=i=>state.notes.filter(n=>n.origin===source&&n.panel===i);
@@ -439,7 +745,7 @@ const overview=(()=>{
     const extras=el('div','ovTools ovExtra',btn('readLink',T('Print all','打印全部'),()=>window.print()),
       btn('readLink',T('Print with annotations','带标注打印'),printMarked),
       btn('readLink',T('Copy source','复制源稿'),copySource,'transcript'),
-      btn('readLink',backupName(),()=>saveText('interview-atlas-notes.json',JSON.stringify(state,null,2),'application/json'),'download'),
+      btn('readLink',backupName(),()=>saveText('interview-atlas-notes.json',JSON.stringify(latest(),null,2),'application/json'),'download'),
       btn('readLink',T('Import notes JSON','导入批注 JSON'),()=>file.click()),file);
     const more=btn('readLink ovMore',T('More','更多操作'),()=>{expanded=!expanded;toggle()},'down');
     const toggle=()=>{more.setAttribute('aria-expanded',expanded);root.classList.toggle('ovExpanded',expanded)};
@@ -448,12 +754,15 @@ const overview=(()=>{
     const marking=btn('readLink ovMode',T('Annotate','标注模式'),()=>{
       state.marking=!state.marking;
       marking.setAttribute('aria-pressed',state.marking);
-      persist();paint();
+      savePreferences();paint();
     },'pencil');
     marking.setAttribute('aria-pressed',state.marking);
     const actions=el('div','ovTools ovBar',layout,marking,reply,more,extras);
     root.append(el('div','ovHead',el('h1','',sections().overview),tools),
       el('small','',snapshotLabel(source==='original')),tabs,actions,hint,status);
+    if(detachedDraft)root.append(unresolvedComment(detachedDraft));
+    if(previous)root.append(el('div','ovTools',el('small','',T('An older copy is stored for this path. Check the source before importing.',
+      '此路径有旧版批注，导入前请核对来源。')),btn('readLink',T('Review saved notes','核对旧版批注'),()=>importFile(previous,status))));
     if(state.unmatched.length)root.append(unmatchedNotes());
     const board=el('div',showAll?'ovAll':'');
     // Ctrl+P and Print all only see the clean source. Add matched annotations
@@ -483,6 +792,7 @@ const overview=(()=>{
       if(showAll||i===index)board.append(panelBody(p,i,entries(i)));
     });
     root.append(board);
+    if(source==='original')appendOverviewCredits(root);
     page.append(root,print);
   };
   function panelBody(current,panel,panelNotes){
@@ -504,7 +814,8 @@ const overview=(()=>{
       else wrap.append(add);
       const inline=el('span','ovInline');
       for(const n of matches){
-        const edit=btn('',markLabel(n),()=>annotate(null,n,panel,edit));
+        const edit=btn('',markLabel(n),()=>{if(state.marking)annotate(null,n,panel,edit)});
+        edit.setAttribute('aria-disabled',!state.marking);
         edit.dataset.kind=n.kind;inline.append(edit);targets.set(n,edit);
       }
       if(matches.length){

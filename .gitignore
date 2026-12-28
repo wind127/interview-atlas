@@ -23,6 +23,8 @@
 !/tests/search.cjs
 !/tests/playback.cjs
 !/tests/parity.cjs
+!/tests/scope.cjs
+!/tests/notes.cjs
 !/examples/sample.srt
 !/examples/sample.review.json
 !/.github/workflows/tests.yml

@@ -87,6 +87,11 @@ def _literal(value):
             .replace("!", "&#33;").replace("|", "&#124;").replace("\n", " "))
 
 
+def is_credit(href):
+    """Permit explicit, plain GitHub project links only in the old colophon."""
+    return bool(re.fullmatch(r"https://github\.com/[\w-]+/(?!\.{1,2}/?$)[\w.-]+/?", href, re.ASCII))
+
+
 class BoardParser(HTMLParser):
     """Read only the review panels and their original Markdown. No script evaluation."""
 
@@ -100,6 +105,9 @@ class BoardParser(HTMLParser):
         self.occurrences = Counter()
         self.skip = 0
         self.ordered = False
+        self.footer = False
+        self.credits = []
+        self.credit = None
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
@@ -107,6 +115,11 @@ class BoardParser(HTMLParser):
             self.skip += 1
         if self.skip:
             return
+        if self.panel is None and tag == "footer":
+            self.footer = "am-colophon" in (attrs.get("class") or "").split()
+        if self.footer and tag == "a":
+            href = attrs.get("href") or ""
+            self.credit = dict(href=href, label="") if is_credit(href) else None
         if tag == "textarea" and attrs.get("id") == "am-source":
             self.capture_source = True
         if tag == "section" and "am-panel" in (attrs.get("class") or "").split():
@@ -138,7 +151,9 @@ class BoardParser(HTMLParser):
     def handle_data(self, data):
         if self.skip:
             return
-        if self.capture_source:
+        if self.credit:
+            self.credit["label"] += data
+        elif self.capture_source:
             self.source.append(data)
         elif self.panel is not None and self.block:
             self.raw.append(data)
@@ -150,6 +165,14 @@ class BoardParser(HTMLParser):
             return
         if self.skip:
             return
+        if tag == "footer":
+            self.footer = False
+            self.credit = None
+        if tag == "a" and self.credit:
+            self.credit["label"] = _clean(self.credit["label"])
+            if self.credit["label"]:
+                self.credits.append(self.credit)
+            self.credit = None
         if tag == "textarea":
             self.capture_source = False
         if tag == "section":
@@ -186,4 +209,9 @@ class BoardParser(HTMLParser):
         self.panel["legacyKeys"].append(base + (f"\t{n}" if n else ""))
 
     def board(self):
-        return dict(panels=self.panels, source="".join(self.source)) if self.panels else None
+        if not self.panels:
+            return None
+        board = dict(panels=self.panels, source="".join(self.source))
+        if self.credits:
+            board["credits"] = self.credits
+        return board

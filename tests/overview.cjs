@@ -31,19 +31,26 @@ async function check() {
       await page.goto(url(name));
       await page.locator('#rail [data-mode="overview"]').click();
     };
-    const click = (name, scope = ".ov") => page.locator(scope).getByRole("button", {name, exact: true}).first().click();
+    const click = async (name, scope = ".ov") => {
+      await page.locator(scope).getByRole("button", {name, exact: true}).first().click();
+      if(scope==="#confirm"||scope==="#editor")await page.locator(".ov[aria-busy=true]").waitFor({state:"detached"});
+    };
     const submit = () => click("Save", "#editor");
     const discard = async expected => {
-      // Inspect the same click, before the asynchronous dialog close event.
-      // The next user action may be a reload or another edit.
-      await page.locator("#confirm .danger").evaluate(button=>{
-        button.addEventListener("click",()=>{
-          const prefix="interview-atlas:notes:v1:"+location.pathname+":";
+      // The write lock can be asynchronous. Inspect storage at the exact
+      // moment the editor closes, before the asynchronous close event.
+      await page.locator("#editor").evaluate(editor=>{
+        const close=editor.close;
+        editor.close=function(){
+          editor.close=close;
+          const prefix="interview-atlas:notes:v2:"+location.pathname+":";
           const key=Object.keys(localStorage).find(k=>k.startsWith(prefix));
           window.notesAtDiscard=JSON.parse(localStorage.getItem(key)).notes.map(n=>n.note);
-        },{once:true});
+          close.call(editor);
+        };
       });
       await click("Discard", "#confirm");
+      await page.locator("#editor").waitFor({state:"hidden"});
       assert.deepEqual(await page.evaluate(()=>window.notesAtDiscard),expected);
     };
     const add = async text => {
@@ -78,6 +85,16 @@ async function check() {
     await page.locator("#editor textarea").pressSequentially(" saved");
     await reloadBoard();
     assert.match(await notes.innerText(), /Auto saved/);
+    // Hold every remaining write in this document until reload destroys it.
+    // Neither a timeout nor waiting after the final input can satisfy this.
+    const blockWrites=()=>page.evaluate(()=>{navigator.locks.request=()=>new Promise(()=>{})});
+    await click("Edit", ".ovNote");
+    await blockWrites();
+    await page.locator("#editor textarea").pressSequentially(" even with a delayed lock");
+    await reloadBoard();
+    assert.match(await notes.innerText(), /Auto saved even with a delayed lock/);
+    await reloadBoard();
+    assert.match(await notes.innerText(), /Auto saved even with a delayed lock/);
     await click("Edit", ".ovNote");
     await page.fill("#editor textarea", "Edited without Save");
     await reloadBoard();
@@ -96,6 +113,15 @@ async function check() {
     await discard([]);
     await reloadBoard();
     assert.equal(await notes.count(), 0);
+    await click("Add comment");
+    await blockWrites();
+    await page.fill("#editor textarea","Never reached local storage");
+    await reloadBoard();
+    assert.match(await notes.innerText(), /Never reached local storage/);
+    await click("Delete", ".ovNote");
+    await click("Delete", "#confirm");
+    await reloadBoard();
+    assert.equal(await notes.count(),0);
     const hostile = "Did it help? </textarea><img src=x onerror=alert(1)>";
     await add(hostile);
     await page.locator(".ovTabs button").nth(1).click();
@@ -153,6 +179,9 @@ async function check() {
     await open("original.html");
     assert.equal(await notes.count(), 0);
     await page.click("#translate");
+    assert.equal(await page.locator(".ovBody:visible").count(), 5);
+    assert.equal(await page.locator(".ovMode").getAttribute("aria-pressed"),"false");
+    await click("Single panel");
     await click("Copy source");
     assert.equal(await page.inputValue("#reader textarea"), "Saved source");
     await page.keyboard.press("Escape");
@@ -184,6 +213,7 @@ async function check() {
     await page.keyboard.press("Escape");
     await reloadBoard();
     await page.click("#translate");
+    await click("Single panel");
     assert.equal(await unmatched.count(), 5);
     for(const payload of [mixed,migrated,legacy]){
       await upload(payload);
@@ -229,6 +259,7 @@ async function check() {
     await click("All panels");
     const bodyE = page.locator(".ovBody").nth(4);
     const paragraph = bodyE.locator(".prose p");
+    await click("Annotate");
     await paragraph.click({position:{x:10,y:10}});
     await page.fill("#editor textarea","Inline note");
     assert.equal(await page.inputValue("#editor select"), "");
@@ -297,7 +328,11 @@ async function check() {
     };
     await openTest("long.html");
     assert.equal(await page.locator(".ov").getAttribute("data-scheme"),"light");
-    assert.match(await page.locator(".ov .prose").evaluate(e=>getComputedStyle(e).fontFamily),/Palatino/);
+    assert.match(await page.locator(".ov .prose").first().evaluate(e=>getComputedStyle(e).fontFamily),/Palatino/);
+    await page.setViewportSize({width:1024,height:780});
+    assert.equal(await page.locator(".ovBody").evaluateAll(items=>new Set(items.map(e=>e.offsetLeft)).size),2);
+    assert(await page.locator("#paper").evaluate(e=>e.scrollWidth<=e.clientWidth+1));
+    await page.setViewportSize({width:1460,height:850});
     await page.emulateMedia({colorScheme:"dark"});
     for(const theme of ["blueprint","shadcn","paper"]){
       await page.getByLabel("Theme",{exact:true}).selectOption(theme);
@@ -313,6 +348,8 @@ async function check() {
     await page.selectOption("#reader select","alternate");
     assert.equal(await downloadMarkdown(),raw.replace("./notes/","legacy-original/notes/"));
     await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".ovMode").getAttribute("aria-pressed"),"false");
+    await click("Annotate");
     await click("Annotate");
     await reloadBoard();
     await page.click("#translate");
@@ -389,7 +426,7 @@ async function check() {
       await page.locator(".ovStatus").getByText("Invalid",{exact:false}).waitFor();
       assert.equal((await exportNotes()).notes.length,3);
     }
-    await click("All panels");
+    assert.equal(await page.locator(".ovBody:visible").count(),5);
     await third.locator(".tableScroll").click();
     await page.selectOption("#editor select","concern");
     await page.fill("#editor textarea","Check this\nCheck that");
@@ -414,6 +451,29 @@ async function check() {
     assert.doesNotMatch(printed.during,/First|Second/);
     assert.doesNotMatch(printed.after,/Suggestion|Check this|First|Second/);
     await page.emulateMedia({media:"screen"});
+    await click("Annotate");
+    const inline=third.locator(".ovInline button").first();
+    await inline.evaluate(b=>b.click());
+    assert(!await page.locator("#editor").isVisible());
+    await click("Annotate");
+    await inline.click();
+    assert(await page.locator("#editor").isVisible());
+    await click("Cancel","#editor");
+    const earlier="A".repeat(59)+" B more text";
+    const ordered=panels.map((p,i)=>i?p:{...p,text:earlier+"\n\nMiddle\n\nLast"});
+    fs.writeFileSync(file("ordered.html"),fixture(ordered,raw));
+    await openTest("ordered.html");
+    await click("Annotate");
+    for(const i of [2,1,0]){
+      await page.locator(".ovBody").first().locator(".ovMark").nth(i).click();
+      await page.selectOption("#editor select","keep");
+      await submit();
+    }
+    await click("Review all notes · 3");
+    assert((await page.inputValue("#reader textarea")).includes(earlier));
+    await page.selectOption("#reader select","alternate");
+    assert.match(await page.inputValue("#reader textarea"),/"A{59}…".*"Middle".*"Last"/s);
+    await page.keyboard.press("Escape");
     await page.addInitScript(() => Object.defineProperty(window,"localStorage",{get(){throw new Error("denied")}}));
     await open("out/index.html");
     await add("Volatile");

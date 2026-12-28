@@ -60,7 +60,8 @@ async function check() {
     const current = () => page.locator("#lines [aria-current]").innerText();
     await page.goto(pathToFileURL(file).href);
     await page.fill(".quickSearch input", "Atlas Shared");
-    await page.press(".quickSearch input", "Enter");
+    // Live search can already have transferred focus to the bank input.
+    await page.keyboard.press("Enter");
     assert.equal(await button("Cards · 5").getAttribute("aria-pressed"), "true");
     await button("Transcript lines · 5").click();
     assert.equal(await page.locator("#content .segment").count(), 5);

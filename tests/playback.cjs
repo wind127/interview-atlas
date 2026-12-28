@@ -23,12 +23,16 @@ session.segments = Array.from({length: 80}, (_, i) => ({
 }));
 fs.writeFileSync(file, html.replace(original, () => JSON.stringify(payload)));
 // Synthetic mono PCM. Two cues share a timestamp to exercise exact line selection.
-const wave = Buffer.alloc(44 + 8000 * session.duration, 128);
-wave.write("RIFF"); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
-wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
-wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(8000, 28);
-wave.writeUInt16LE(1, 32); wave.writeUInt16LE(8, 34);
-wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
+function silence(seconds) {
+  const wave = Buffer.alloc(44 + 8000 * seconds, 128);
+  wave.write("RIFF"); wave.writeUInt32LE(wave.length - 8, 4); wave.write("WAVEfmt ", 8);
+  wave.writeUInt32LE(16, 16); wave.writeUInt16LE(1, 20); wave.writeUInt16LE(1, 22);
+  wave.writeUInt32LE(8000, 24); wave.writeUInt32LE(8000, 28);
+  wave.writeUInt16LE(1, 32); wave.writeUInt16LE(8, 34);
+  wave.write("data", 36); wave.writeUInt32LE(wave.length - 44, 40);
+  return wave;
+}
+const wave = silence(session.duration);
 const audioFile = path.join(output, session.audio);
 fs.mkdirSync(path.dirname(audioFile), {recursive: true});
 fs.writeFileSync(audioFile, wave);
@@ -96,11 +100,15 @@ async function checkLibrary(page) {
   const rows = page.locator(".sourceRow:not(.headers)");
   const rowAudio = page.locator(".sourceRow audio");
   assert.equal(await rowAudio.count(), list.length);
-  assert.equal(await rows.last().locator("audio, a").count(), 0);
+  assert.equal(await rows.last().locator("audio, .actions a").count(), 0);
+  assert.equal(await rows.last().locator(".actions").innerText(), "Unavailable");
   assert(await rowAudio.evaluateAll(nodes => nodes.every(a => a.controls && a.preload === "none" && a.paused)));
   await mobile();
   for (let i = 0; i < list.length; i++) {
     const row = rows.nth(i), src = new URL(list[i].audio, url).href;
+    const read = row.getByRole("link", {name: "Read alongside audio"});
+    assert.equal(await read.getAttribute("href"), url + "#id=" + list[i].id + "&t=0");
+    assert.equal(await read.getAttribute("target"), "_blank");
     assert.equal(await row.getByRole("link", {name: "Open audio"}).getAttribute("href"), src);
     const href = await row.locator("a[download]").getAttribute("href");
     assert.equal(href, src);
@@ -227,10 +235,54 @@ async function checkLibrary(page) {
   await scope(list[2].id);
   await waitPlaying(1);
   assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+  // Reading in another session leaves the opted-in background player intact.
+  await button(".editTools", "Read transcript").click();
+  assert.equal(await page.locator("#record").innerText(), list[2].name);
+  await waitPlaying(1);
+  await close();
+  assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+  await button("#listenBar", "Return to audio").click();
+  await waitPlaying(1);
+  assert.equal(await page.locator("#record").innerText(), list[1].name);
+  assert(await audio.isVisible());
+  await close();
   await keep("#listenBar").uncheck();
   await scope(textOnly.id);
   assert(await page.locator("#listenBar").isHidden());
   assert(await audio.evaluate(a => a.paused && !a.hasAttribute("src")));
+
+  // History restores the same scope and player pairing as a manual switch.
+  await scope(list[1].id);
+  await scope(list[0].id);
+  await page.locator("#content .jump").first().click();
+  await waitPlaying(0);
+  await close();
+  await page.goBack();
+  await page.waitForFunction(id => document.querySelector("#transport audio")?.src.endsWith(id + ".wav"), list[1].id);
+  await waitTime(0);
+  assert.equal(await page.locator("#listenBar strong").innerText(), list[1].name);
+
+  // Selecting text should neither start playback nor open a reader.
+  const drag = async locator => {
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    await page.mouse.move(box.x + 2, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 60, box.y + 10, {steps:8});
+    await page.mouse.up();
+    assert(await page.evaluate(() => getSelection().toString().trim().length > 0));
+  };
+  await page.goto(url + "#bank?view=lines&scope=" + list[1].id);
+  await page.waitForSelector("#content .lineHit");
+  const calls = await page.evaluate(() => window.attempts);
+  await drag(page.locator("#content .lineHit .segment > span").first());
+  assert(!(await page.locator("#drawer").isVisible()));
+  await page.locator("#content .lineHit .readContext").first().click();
+  await waitTime(2.35);
+  await drag(page.locator("#lines .segment > span").first());
+  assert.equal(await page.evaluate(() => window.attempts), calls);
+  await waitTime(2.35);
+  await close();
 
   // Pasting a timestamp in this very tab must override background playback.
   for (const [seconds, index] of [[41.25, ""], [35, "&card=1"], [41.25, "&card=0"]]) {
@@ -246,6 +298,149 @@ async function checkLibrary(page) {
     assert.match(await current.innerText(), seconds === 35 ? /Second cue/ : /Sentence 21/);
     await close();
   }
+}
+
+// A single silent file backs all sessions. 235 of 332 targets land in gaps,
+// including a question whose text matches a cue starting just after the bookmark.
+async function checkPositions(page) {
+  const duration = 4000, media = "02-audio/long.wav";
+  fs.writeFileSync(path.join(output, media), silence(duration));
+  const records = Array.from({length: 18}, (_, i) => {
+    const segments = Array.from({length: 200}, (_, n) => ({
+      start: 20 * n + 4.096, end: 20 * n + 14, text: "Line " + n + (n === 181 ? " long".repeat(500) : "")
+    }));
+    const cards = Array.from({length: i < 8 ? 19 : 18}, (_, k) => {
+      const line = k ? 10 * k + 1 : 0;
+      const inside = [0, 3, 7, 9, 14].includes(k) || (k === 15 && i < 7);
+      const t = line * 20 + (inside ? 5.33 : k === 2 ? 4.09 : 4);
+      return {q: k === 1 ? segments[line].text : "Question " + k + "?", topic: "Demo", t};
+    });
+    return {...session, id: (i + 1).toString(16).padStart(12, "0"), name: "Example " + i,
+      audio: media, duration, cards, segments};
+  });
+  const filename = path.join(output, "positions.html"), url = pathToFileURL(filename).href;
+  fs.writeFileSync(filename, html.replace(original, () => JSON.stringify({...payload, sessions: records})));
+  const audio = page.locator("#transport audio"), drawer = page.locator("#drawer");
+  const close = () => drawer.getByRole("button", {name: "Close", exact: true}).click();
+  const follow = drawer.getByRole("checkbox", {name: "Follow audio"});
+  const waitTime = time => page.waitForFunction(t => {
+    const a = document.querySelector("#transport audio");
+    return a && a.readyState >= 1 && a.paused && !a.seeking && Math.abs(a.currentTime - t) < .005;
+  }, time);
+  const visible = (index, owner = page) => owner.locator("#lines").evaluate((root, n) => {
+    const row = root.querySelectorAll(".segment")[n].getBoundingClientRect();
+    const box = root.getBoundingClientRect();
+    return row.top < box.bottom && row.bottom > box.top;
+  }, index);
+  const scope = id => page.getByRole("combobox", {name: "Session scope"}).selectOption(id);
+  await page.setViewportSize({width: 1460, height: 850});
+  await page.goto(url + "#bank");
+  await page.getByRole("button", {name: "Read multiple"}).click();
+  const failures = [];
+  let checked = 0, gaps = 0;
+  for (const record of records) {
+    await scope(record.id);
+    const controls = page.locator(".questionList .readContext");
+    assert.equal(await controls.count(), record.cards.length);
+    for (const [k, card] of record.cards.entries()) {
+      await controls.nth(k).evaluate(button => button.click());
+      await waitTime(card.t);
+      if (checked < 2) {
+        const cue = record.segments.findIndex(seg => seg.end > card.t);
+        for (const [width,height] of [[375,780],[740,360],[320,568],[1460,850]]) {
+          await page.setViewportSize({width,height});
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          assert(await visible(cue), "Preserve the reading target on resize");
+        }
+      }
+      const index = record.segments.findIndex(seg => seg.end > card.t);
+      const expected = record.segments[index].start <= card.t ? index : -1;
+      const result = await drawer.evaluate(root => ({
+        name: root.querySelector("#record").textContent,
+        active: [...root.querySelectorAll(".segment")].findIndex(row => row.hasAttribute("aria-current")),
+        pins: root.querySelectorAll(".cuePin").length
+      }));
+      if (result.active !== expected || result.name !== record.name || result.pins !== record.cards.length ||
+          !(await visible(index))) failures.push({session: record.name, k, index, expected, result});
+      checked++;
+      if (expected < 0) gaps++;
+      await drawer.evaluate(root => new Promise(resolve => {
+        root.addEventListener("close", () => resolve(), {once: true});
+        root.querySelector("#drawerTitle .square").click();
+      }));
+    }
+  }
+  assert.deepEqual([checked, gaps], [332, 235]);
+  assert.equal(await page.evaluate(() => window.attempts), 0);
+  assert.equal(failures.length, 0, failures.length + " misplaced targets. First " + JSON.stringify(failures[0]));
+
+  // While listening, opening the same line follows audio. Reading elsewhere
+  // suspends follow without pausing, seeking, replacing or restarting audio.
+  const first = records[0], read = page.locator(".questionList .readContext");
+  await scope(first.id);
+  await page.locator(".questionList .jump").first().click();
+  await page.waitForFunction(() => {
+    const a = document.querySelector("#transport audio");
+    return !a.paused && !a.seeking && a.currentTime > 5.33;
+  });
+  await audio.evaluate(a => { window.playingAudio = a; window.playingTime = a.currentTime; });
+  await close();
+  await read.first().click();
+  assert(await follow.isChecked());
+  for (const [k, index] of [[7, 71], [4, 41]]) {
+    await close();
+    await read.nth(k).click();
+    assert(await visible(index));
+    assert(!(await follow.isChecked()));
+    assert(await audio.evaluate(a => a === window.playingAudio && !a.paused &&
+      a.currentTime >= window.playingTime && a.currentTime < 20));
+    await follow.check();
+    assert(await visible(0));
+  }
+  await close();
+  await page.getByRole("button", {name: /^Transcript lines/}).click();
+  await page.locator("#hit-35 + .readContext").click();
+  assert(await visible(35));
+  assert(!(await follow.isChecked()));
+  assert.equal(await page.evaluate(() => window.attempts), 1);
+
+  // A bookmarked gap scrolls without inventing an active cue. A paused seek
+  // must survive closing the drawer even when playback never started.
+  const bookmark = url + "#id=" + first.id + "&t=824";
+  await page.goto(bookmark);
+  await page.reload();
+  await waitTime(824);
+  assert(await visible(41));
+  assert.equal(await page.locator("#lines [aria-current]").count(), 0);
+  assert.equal(await drawer.getByRole("link", {name: "Current clip"}).getAttribute("href"), bookmark);
+  const slider = drawer.getByRole("slider");
+  await slider.evaluate(el => { el.value = 500; el.dispatchEvent(new Event("input")); });
+  await waitTime(500);
+  await close();
+  const bar = page.locator("#listenBar");
+  await bar.getByRole("button", {name: "Return to audio"}).click();
+  await waitTime(500);
+  assert(await visible(25));
+  assert.equal(await page.locator("#lines [aria-current]").count(), 0);
+  assert.equal(await page.evaluate(() => window.attempts), 0);
+
+  for (const [time, index] of [[0, 0], [834, 42], [3999, 199], [3624, 181]]) {
+    await page.goto(url + "#id=" + first.id + "&t=" + time);
+    await waitTime(time);
+    assert(await visible(index));
+    assert.equal(await page.locator("#lines [aria-current]").count(), 0);
+  }
+  assert((await drawer.innerText()).includes("Automatic transcription"));
+  const label = await drawer.locator(".segment").nth(181).getAttribute("aria-label");
+  assert(label.includes(first.name) && label.includes("1:00:24"));
+  for (const [width, height] of [[320,568], [740,360]]) {
+    await page.setViewportSize({width, height});
+    await page.reload();
+    await waitTime(3624);
+    assert(await visible(181));
+    assert(await page.locator("#lines").evaluate(el => el.clientHeight >= 90 && el.scrollWidth <= el.clientWidth));
+  }
+  console.log("All 332 silent targets across 18 sessions passed, including 235 gaps.");
 }
 
 async function check() {
@@ -375,6 +570,7 @@ async function check() {
     await playing(15);
     await closeAndStop();
     await checkLibrary(page);
+    await checkPositions(page);
     assert.deepEqual(errors, []);
     console.log("Row audio, deep links, quiet navigation, mobile, session changes and playback recovery passed.");
   } finally { await browser.close(); }

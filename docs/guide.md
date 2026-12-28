@@ -145,9 +145,9 @@ Search the question bank with space-separated terms, including session names. Th
 
 题库可输入场次名和多个关键词，以空格分隔。场次与关键词同时作用于题卡和转写，分类、知识点、原始标签和掌握情况只筛选题卡。旧分类名仍可搜。点击命中结果可回到原时间。密度图按各时间段的转写字数计算，不代表音量。同一页面内切换场次会保持倍速，可用底部播放条返回或停止播放。
 
-Choose **Read multiple** to keep several answers open. Selecting transcript results keeps that view as you change keywords or sessions. A new category clears an incompatible topic. Changing the session clears the original tag. Open a question or a line silently to read the surrounding text. Pause and close the transcript to resume later from the bottom bar in this tab. If playback fails, open the audio file directly or retry.
+Choose **Read multiple** to keep several answers open. Selecting transcript results keeps that view as you change keywords or sessions. A new category clears an incompatible topic. Changing sessions clears the original tag and any topic absent from the selected interview. An explicit session stays selected even when a search has no hits. Switch to all interviews to widen it. Transcript results support 40-line pages, batches of 100 or an entire selected session. Open a question or a line silently to read the surrounding text. To read another answer in the same interview while listening, open it silently and turn following back on when ready. Seeking in silence also preserves the resume point. Pause and close the transcript to resume later from the bottom bar in this tab. If playback fails, open the audio file directly or retry.
 
-选择「多题阅读」可同时展开多道题。选择逐条转写后，换词或切换场次仍显示转写。切换分类会清除不适用的知识点，切换场次会清除原始标签。点「看原文」或「看上下文」可静默阅读。暂停后关闭转写，可从本标签页底部续听。播放失败可直接打开音频文件或重试。
+选择「多题阅读」可同时展开多道题。选择逐条转写后，换词或切换场次仍显示转写。切换分类会清除不适用的知识点，切换场次会清除原始标签及新场次没有的知识点。指定场次后，搜不到内容也会留在该场，需要扩大范围可主动切换到全库。逐条转写可按页阅读，每页 40 条、每批追加 100 条或一次显示整场。点「看原文」或「看上下文」可静默阅读。听音频时查看同场其他答案会暂时停止文字跟随，读完可重新开启。静默拖动进度条也会保留位置。暂停后关闭转写，可从本标签页底部续听。播放失败可直接打开音频文件或重试。
 
 Bookmark a category, topic, session review or report. Searches stay in memory for Back and Forward in the current page and clear on reload. Topic positions can change if you rebuild with different inputs. Place downloaded category, report and session Markdown **next to the HTML reader you downloaded them from**. Leave generated Markdown in its numbered folders. Category files link to the first example in each topic, individual exchanges, session reviews, the home page, frequency report and practice.
 
@@ -163,15 +163,23 @@ Search while typing on a wide page. Clear the search to return. Switch between *
 
 在首页等宽页输入即可检索，清空后返回。题库可切换全库与原筛选范围，多题阅读默认展开前 40 题。单场复盘内可展开场次总览表。音频表每行都能播放，本地下载若打开新标签页，可右键选择「链接另存为」。「当前片段」链接只记录场次标识和秒数，打开时静默定位。同场边听边看原文会继续播放，切场默认暂停，可开启「切场续播」。
 
-Builds regenerate four Markdown indexes and a session CSV at the root. Category exports include original tags when available, chapter counts and a link to the original practice checklist if present. The separate practice queue and current worksheet remain available. Local recordings get Windows URL shortcuts and a directory in `01-sources/recordings`. Moving the media can break these links. Treat the entire archive as private. Browser edits require export and rebuild to update files on disk.
+Rebuilds write four root Markdown files and a session CSV. With an imported `复练清单.md`, the root copy keeps its order and points to the new reader. A fifth file, `自动复练清单.md`, contains automatic suggestions. Otherwise the default checklist holds the suggestions. Category exports include original tags when available, chapter counts and a link to the original practice checklist if present. The separate practice queue and current worksheet remain available. Local recordings get Windows URL shortcuts and a directory in `01-sources/recordings`. Moving the media can break these links. Treat the entire archive as private. Browser edits require export and rebuild to update files on disk.
 
-重建会更新根目录四份 Markdown 和场次 CSV。分类导出含已有的原始标签、各章题数，迁移过人工复练清单时可直达原件。新版复练队列和当前清单仍保留。可访问的本机录屏在 `01-sources/recordings` 有 Windows 快捷方式和索引，移动录屏可能使链接失效。整个输出目录都应私下保管。网页改题后需要导出修改并重建才能更新磁盘文件。
+重建默认写入四份 Markdown 和场次 CSV。迁移时如有人工稿，根目录的 `复练清单.md` 沿用人工顺序，回听链接指向新版，自动推荐另存为第五份文件 `自动复练清单.md`。没有人工稿时只生成一份复练清单。分类导出含已有的原始标签、各章题数，迁移过人工复练清单时可直达原件。新版复练队列和当前清单仍保留。可访问的本机录屏在 `01-sources/recordings` 有 Windows 快捷方式和索引，移动录屏可能使链接失效。整个输出目录都应私下保管。网页改题后需要导出修改并重建才能更新磁盘文件。
+
+The imported board may include links to the original authors’ GitHub projects in its footer. These open externally only when clicked. Internal links can be copied or opened in a new tab. New tabs read the saved HTML. Export your edits first to see in-memory changes there.
+
+历史概览的页脚可保留原作者的 GitHub 项目链接，点击后才会访问外部站点。站内链接可复制或另开标签。新标签读取磁盘上的网页，若要带上本页尚未保存的题卡修改，请先导出编辑版网页。
 
 ### Private annotations · 私人批注
 
 Open **Review board** for the current analysis or the imported panels. Select a theme, comment on a panel, or mark a passage as a suggestion, keeper, question or concern. Copying a reply only prepares text. Nothing is sent. The browser stores notes for this page when permitted. Export notes before moving the archive, clearing storage or switching profiles. Keep the backup private because it can include quoted text. Practice drafts stay in memory. Card edits, board notes and the HTML archive have separate exports.
 
 「复练概览」可以在本次分析和导入的历史面板间切换，可换主题、写面板评论、将段落标为建议、保留、疑问或关注。复制回复只生成文字。浏览器允许时会在本地保存批注，移动目录、清理存储或切换配置前要导出批注 JSON。备份含引用片段，请私下保存。复练输入只在内存里。题卡修改、面板批注、网页副本分别导出。
+
+For older notes at the same path, choose **Review saved notes** and check the source before importing. Current backups check session revisions and can be restored after adding interviews. For a conflict, choose the local version, the backup or both. Reattach quotes that no longer match. Tabs coordinate writes using Web Locks where available. With restricted browser storage or no Web Locks, avoid parallel edits and export a backup.
+
+同一路径升级后，可点「核对旧版批注」预览并确认来源。新版备份按场次校验来源，追加面试后仍可恢复。版本冲突时可选择保留本地、采用导入或两版都保留。已失配的引文可以重新关联。多标签写入使用浏览器的 Web Locks。若浏览器不支持或限制本地存储，请避免并行编辑并及时导出备份。
 
 Panel comments save as you type if browser storage is available. Cancel restores the previous text. Printing hides private notes by default. **Print with annotations** includes attached highlights for a single print job, never panel comments. Disable annotation mode to read without editing. Reply summaries support grouping by panel or by comments and annotations. A legacy transfer without an archive ID cannot prove its origin. Check the destination and preview before accepting. The static five-panel fallback works without JavaScript. Use the path-adjusted source download beside the reader to follow links. Check **Unmatched legacy notes** for entries you can reattach manually. They remain in the notes export.
 
