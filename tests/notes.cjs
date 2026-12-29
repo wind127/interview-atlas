@@ -92,6 +92,8 @@ async function check(){
       assert.deepEqual(await b.list(),["First","Left","Right","Saved elsewhere"]);
       await a.click("Delete");await a.click("Delete","#confirm");
       await b.add("Later");
+      // Let both tabs write concurrently, then reopen only after deletion is visible.
+      await a.p.locator(".ovNote").getByText("First",{exact:true}).waitFor({state:"detached"});
       await b.open("shared.html");
       assert.deepEqual(await b.list(),["Later","Left","Right","Saved elsewhere"]);
     });
