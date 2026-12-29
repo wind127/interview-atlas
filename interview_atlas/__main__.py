@@ -28,10 +28,19 @@ MEDIA = {".mp4", ".m4a", ".mov", ".mkv", ".webm", ".avi", ".mp3", ".wav",
 TEXT = {".txt", ".srt", ".vtt"}
 
 
-def _local(value: Path) -> Path:
+def _local(value: Path, *, reject_links=False) -> Path:
     normalized = value.as_posix().replace("\\", "/")
     if normalized.startswith("//") or re.match(r"^[a-zA-Z][\w+.-]+:", normalized):
         raise ValueError("Choose a local folder.")
+    if reject_links:
+        # A Windows 8.3 spelling can resolve to a different string for the
+        # very same directory. Inspect the actual components before resolving.
+        absolute = value.absolute()
+        for part in (*reversed(absolute.parents), absolute):
+            info = part.lstat()
+            if (stat.S_ISLNK(info.st_mode) or
+                    getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                raise ValueError("Upgrade the original local folder, not a link.")
     return value.resolve()
 
 
@@ -368,9 +377,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if args.command == "upgrade":
-            archive = _local(args.archive)
-            if archive != Path(os.path.abspath(args.archive)):
-                raise ValueError("Upgrade the original local folder, not a link.")
+            archive = _local(args.archive, reject_links=True)
             backup = upgrade(archive, library_html())
             print(f"Previous reader saved in {backup}" if backup else "Reader already current.")
             print(archive / "index.html")

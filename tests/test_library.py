@@ -2,6 +2,7 @@
 
 import io
 import json
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -122,18 +123,46 @@ class Library(unittest.TestCase):
                 self.assertEqual(self.source.read_bytes(), text.encode())
         self.assertFalse((self.out / "data/backups").exists())
 
-    def test_refuse_linked_data_directories(self):
-        self.cli("demo", "-o", self.out)
-        external = self.base / "outside"
-        external.mkdir()
+    def link_directory(self, link, external):
         try:
-            (self.out / "data").symlink_to(external, target_is_directory=True)
+            link.symlink_to(external, target_is_directory=True)
         except OSError as error:
             if getattr(error, "winerror", None) != 1314:
                 self.skipTest(str(error))
             # Non-elevated Windows accounts can still exercise the reparse-point guard.
             import _winapi
-            _winapi.CreateJunction(str(external), str(self.out / "data"))
+            _winapi.CreateJunction(str(external), str(link))
+
+    def test_upgrade_accepts_windows_short_names_and_regular_directories(self):
+        self.cli("demo", "-o", self.out)
+        path = self.out
+        if sys.platform == "win32":
+            import ctypes
+            buf = ctypes.create_unicode_buffer(32768)
+            n = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+            self.assertTrue(0 < n < len(buf))
+            path = Path(buf.value)
+            self.assertTrue(path.samefile(self.out))
+        self.cli("upgrade", path)
+        self.assertTrue(self.source.is_file())
+
+    def test_refuse_linked_ancestor_of_archive(self):
+        self.cli("demo", "-o", self.out)
+        original = self.index.read_bytes()
+        container = self.base / "container"
+        container.mkdir()
+        self.out.rename(container / "archive")
+        link = self.base / "alias"
+        self.link_directory(link, container)
+        self.cli("upgrade", link / "archive", fails=True)
+        self.assertEqual((container / "archive/index.html").read_bytes(), original)
+        self.assertFalse((container / "archive/data").exists())
+
+    def test_refuse_linked_data_directories(self):
+        self.cli("demo", "-o", self.out)
+        external = self.base / "outside"
+        external.mkdir()
+        self.link_directory(self.out / "data", external)
         original = self.index.read_bytes()
         self.cli("upgrade", self.out, fails=True)
         self.assertEqual(self.index.read_bytes(), original)
