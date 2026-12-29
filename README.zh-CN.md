@@ -79,10 +79,17 @@ python -m interview_atlas verify ../migrated --source ../old-archive
 | 只有录屏 | 提取音频并用 faster-whisper 本地转写。即使无法识别问答，全文仍可检索。 |
 | 同名 `.review.json` | 使用手工提供的卡片、摘要和主题，保留校订结果。 |
 
-先试试[中文字幕](examples/sample.srt)和[复盘样例](examples/sample.review.json)。第一条命令会生成 1 场、2 张卡片。处理自己的转写时，将 `../my-interviews` 换成实际输入目录。
+**先试内置样例。** 在仓库根目录运行下方命令，只用[中文字幕](examples/sample.srt)和[复盘样例](examples/sample.review.json)生成独立档案，无需准备个人资料。
 
 ```sh
 python -m interview_atlas build examples -o ../atlas-example
+```
+
+打开 `../atlas-example/index.html`，核对是否有 **1 场面试、2 张卡片**。这份小档案与快速开始里包含 3 场面试的演示相互独立。
+
+**需要处理自己的转写时**，再将 `../my-interviews` 换成专用输入目录。程序会一并读取子目录中所有支持的文件。
+
+```sh
 python -m interview_atlas build ../my-interviews -o ../atlas-notes
 ```
 

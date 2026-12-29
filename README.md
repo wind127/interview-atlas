@@ -79,10 +79,17 @@ Use a dedicated, trusted local input folder, separate from the repository. All s
 | Recording alone | Extract audio and transcribe locally with faster-whisper. Likely questions and answers become reviewable drafts. All transcripts remain searchable. |
 | Matching `.review.json` | Use the supplied cards, summary and topic labels, including deliberate corrections. |
 
-Try the [Chinese subtitle](examples/sample.srt) and [review](examples/sample.review.json) first. The first command gives one session and two cards. For your own transcripts replace `../my-interviews` with your input folder.
+**Try the bundled sample.** From the repository root, build a separate archive from the [Chinese subtitles](examples/sample.srt) and [review](examples/sample.review.json). You can leave your own files untouched.
 
 ```sh
 python -m interview_atlas build examples -o ../atlas-example
+```
+
+Open `../atlas-example/index.html` and check for **1 session and 2 cards**. This smaller archive is separate from the three-session demo.
+
+**Use your own transcripts when ready.** Replace `../my-interviews` with your dedicated input folder. All supported files in its subfolders are included.
+
+```sh
 python -m interview_atlas build ../my-interviews -o ../atlas-notes
 ```
 
