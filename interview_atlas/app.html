@@ -819,7 +819,20 @@ function refreshIndex(){
 refreshIndex();
 const drafts=new Map();
 const cardExpansion=new Map();
-let lang=payload.legacy?'zh':'en',mode='home',topic='',cat='',narrow='',rating='',selected=sessions[0],quiz=null;
+const languageKey='interview-atlas.language';
+function preferredLanguage(){
+  try{
+    const saved=localStorage.getItem(languageKey);
+    if(saved==='en'||saved==='zh')return saved;
+  }catch{/* Some browsers restrict storage for local files. */}
+  return payload.legacy?'zh':'en';
+}
+let lang=preferredLanguage(),mode='home',topic='',cat='',narrow='',rating='',selected=sessions[0],quiz=null;
+function switchLanguage(){
+  lang=lang==='en'?'zh':'en';
+  try{localStorage.setItem(languageKey,lang)}catch{/* Switching still works for this session. */}
+  render(false);
+}
 let terms=[],pattern=null,pair=[],answers=[],related=[],matches=[],groups=[],reveal=false,debounce;
 let scope='',tag='',resultView='',hitPage=0,hitCount=0,lastQuery='',practiceReturn=null;
 let quickOrigin=null,searchArea='auto',showEmptyMultiple=false,globalSession='';
@@ -1020,7 +1033,7 @@ function chrome(){
   const months=sessions.map(s=>s.date.slice(0,7)).filter(Boolean).sort();
   if(months.length)rail.append(el('small','railDates',months[0]+(months[0]===months.at(-1)?'':' – '+months.at(-1))));
   rail.append(btn('more',T('More','更多'),showMenu,'more'));
-  const language=btn('',T('中文','English'),()=>{lang=lang==='en'?'zh':'en';render(false)},'language');
+  const language=btn('',T('中文','English'),switchLanguage,'language');
   language.id='translate';
   $('stats').textContent=T(meetings(sessions.length)+' · '+questions(all.length),meetings(sessions.length)+'，'+questions(all.length));
   const hint=T('Search all interviews','搜索所有面试');search.placeholder=hint;

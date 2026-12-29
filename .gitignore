@@ -18,6 +18,7 @@
 !/docs/demo.png
 !/tests/test_*.py
 !/tests/browser.cjs
+!/tests/language.cjs
 !/tests/screen.cjs
 !/tests/reader.cjs
 !/tests/overview.cjs

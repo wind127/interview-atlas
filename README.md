@@ -22,7 +22,9 @@ python -m interview_atlas demo --output ../atlas-demo
 
 Expect `3 sessions, 12 cards`. Open `../atlas-demo/index.html`. The overview highlights **Search latency**. Was the improvement 40% or 60%? Open **Suggested rewrite** or **Compare answers** and check which percentile the speaker meant. Practice before revealing your earlier answer.
 
-The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Switch the interface between English and 简体中文. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
+Use **中文** or **English** in the navigation bar. Readers built from the current source remember the language locally when the browser allows storage. Only the language code is saved. Without a saved choice, new archives open in English and imported legacy archives in Chinese. You can still switch languages when storage is blocked.
+
+The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
 
 ## Review a round in 0.4.6
 
