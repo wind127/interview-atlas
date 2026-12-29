@@ -10,7 +10,7 @@ function overviewFingerprint(text){
 }
 const boardWidgets=(()=>{
   const panels=legacy.overview?.panels||[],questions=[];
-  const archive=sessions.map(s=>[s.id,s.raw.revision]).sort(([a],[b])=>a.localeCompare(b));
+  const archive=librarySessions.map(s=>[s.id,s.raw.revision]).sort(([a],[b])=>a.localeCompare(b));
   const storageKey='interview-atlas:answers:v1:'+location.pathname+':'+JSON.stringify(archive);
   const saved=new Map(),copies=new Map();
   for(const panel of panels){

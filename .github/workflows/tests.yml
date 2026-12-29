@@ -36,7 +36,9 @@ jobs:
       matrix:
         include:
           - group: reader
-            suites: browser reader search playback scope navigation screen
+            suites: browser reader search playback scope navigation screen language
+          - group: library
+            suites: stages library
           - group: archive
             suites: compat parity migration
           - group: board

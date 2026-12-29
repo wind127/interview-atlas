@@ -18,6 +18,7 @@ from .incremental import Store, _distinct, apply_edit, digest, file_hash
 from .ingest import _STAMP, _seconds, read_transcript
 from .sources import resolve_video
 from .legacy_pages import BoardParser, References
+from .library import read_reader
 
 CATEGORIES = dict(K="fundamentals", P="projects", A="coding", S="scenarios", H="behavioral")
 SNAPSHOT = "legacy-original"
@@ -157,10 +158,7 @@ def _report_checks(indexes, checks):
 def check_reader(root):
     """Recheck the current reader's attachments independently of the backup."""
     try:
-        page = _file(root, "index.html", ".html").read_text(encoding="utf-8")
-        marker = '<script type="application/json" id="atlas">'
-        raw = page.split(marker, 1)[1].split("</script>", 1)[0]
-        data = json.loads(raw, object_pairs_hook=_distinct)
+        data = read_reader(root)
         checks = _transcript_checks(root, data["sessions"])
         indexes = data["legacy"].get("indexes")
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, OverflowError):

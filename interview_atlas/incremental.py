@@ -46,8 +46,12 @@ def read_edits(path: Path | None) -> dict:
     if (not isinstance(data, dict) or set(data) != {"format", "reviews"}
             or data["format"] != EDITS or not isinstance(data["reviews"], list)):
         raise ValueError("Choose the edits JSON exported by Interview Atlas.")
+    return _index_edits(data["reviews"])
+
+
+def _index_edits(items: list[dict]) -> dict:
     reviews = {}
-    for item in data["reviews"]:
+    for item in items:
         if not isinstance(item, dict) or set(item) - {"screen"} != {"id", "revision", "summary", "cards"}:
             raise ValueError("Invalid edited review fields.")
         uid = item["id"]
@@ -95,6 +99,47 @@ def _check_path(path: Path):
         raise ValueError("A checkpoint path is a link or reparse point. Choose a regular folder.")
 
 
+def _library_edits(root: Path) -> dict:
+    """Read saved browser reviews, never the reader's generated text or source metadata."""
+    from .library import LOADER, load_library
+
+    folder = root / "data"
+    path = folder / "library.js"
+    _check_path(folder)
+    _check_path(path)
+    if not path.exists():
+        # Either part can survive an incomplete copy. Do not silently restore
+        # stale cards from checkpoints when the editable library is missing.
+        page = root / "index.html"
+        _check_path(page)
+        split = (root / "atlas-board.html").exists()
+        if not split and page.is_file():
+            marker = LOADER.encode()
+            with page.open("rb") as reader:
+                tail = b""
+                for chunk in iter(lambda: reader.read(65536), b""):
+                    if marker in tail + chunk:
+                        split = True
+                        break
+                    tail = chunk[-len(marker):]
+        if split:
+            raise ValueError("Missing data/library.js. Restore the saved library before reuse.")
+        return {}
+
+    items = []
+    for session in load_library(root)["sessions"]:
+        if session.get("edited") is not True:
+            continue
+        if not isinstance(session.get("summary"), str):
+            raise ValueError("Invalid review in the saved library.")
+        # Original tags and groups are restored by the importer. Never accept
+        # user-supplied replacements for them, even on an otherwise valid card.
+        clean = [{k: v for k, v in c.items() if k not in {"group", "tag"}} for c in session["cards"]]
+        items.append(dict(id=session["id"], revision=session.get("revision"),
+                          summary=session["summary"], cards=clean))
+    return _index_edits(items)
+
+
 def _replace(target: Path, *, text: str | None = None, source: Path | None = None):
     """Publish only complete checkpoint files, even if a batch is interrupted."""
     _check_path(target)
@@ -127,13 +172,17 @@ class Store:
                 stream.write(expected)
         if not marker.is_file() or marker.read_text(encoding="utf-8") != expected:
             raise ValueError("Incompatible archive or cache. Build once with this version in a new folder.")
+        self.edits = _library_edits(root) if not create and owner == "archive" else {}
         if create:
             self.audio.mkdir(exist_ok=True)
 
     def load(self, uid: str) -> dict:
         path = self.state / f"{uid}.json"
         _check_path(path)
+        edit = self.edits.get(uid)
         if not path.exists():
+            if edit is not None:
+                raise ValueError(f"Missing checkpoint for saved edits to {uid}.")
             return {}
         obj = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_distinct)
         if not isinstance(obj, dict):
@@ -143,6 +192,13 @@ class Store:
                 or not isinstance(obj.get("segments"), list) or not obj["segments"]
                 or not isinstance(obj.get("review"), dict)):
             raise ValueError(f"Corrupt checkpoint for {uid}. Rebuild without reuse.")
+        if edit is not None:
+            if edit["revision"] != obj.get("revision"):
+                raise ValueError(f"Stale edit for {uid}. Check the saved library and checkpoint.")
+            # Reuse the normal inherited-edit path, including timestamp and
+            # source checks. Explicit --edits still wins on a per-session basis.
+            obj["review"].update(summary=edit["summary"], cards=edit["cards"])
+            obj["method"] = "edited"
         return obj
 
     def restore_audio(self, state: dict, dest: Path) -> bool:

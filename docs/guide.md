@@ -88,6 +88,27 @@ For playback after editing, find the ID in `01-sources/manifest.json`. Copy its 
 
 若校订后还要回听，先查 `01-sources/manifest.json` 内编号对应的原文件。把导出的字幕、复盘文件与原录屏副本放入新的私有目录，按上方目录示例统一主文件名，保留一种字幕即可。这样能复用转写并重新建立音频链接。用新输出目录生成，核对无误前保留旧档。
 
+## Library
+
+Choose a stable folder name outside the checkout. Open the same `index.html` after installing each new version. Use either the first command for a new library or the second for an existing **standard Interview Atlas output**. Keep a separate copy of customized pages. Upgrading replaces the reader, including any manual changes to its code.
+
+请在仓库外选一个固定目录。新建时用第一条命令，已有 **Interview Atlas 标准输出目录** 用第二条命令。更新程序后仍可打开原来的 `index.html`。自定义页面请另行备份，升级会替换阅读器代码。
+
+```sh
+python -m interview_atlas build ../my-interviews -o ../InterviewAtlas --library
+python -m interview_atlas upgrade ../InterviewAtlas
+```
+
+- **Reader.** The default output still embeds data in a single HTML file. A library keeps the editable sessions in `data/library.js`, with a separate script-free snapshot in `atlas-board.html`. Only open trusted copies. Keep the folder together, including media and `01-sources`.
+- **Save.** Finish editing a card or summary, then choose **Export → Save to library**. Select the folder containing `index.html` and grant write access. The reader checks the previous contents, writes and verifies a backup, then checks the saved file. Export a copy first if the folder has changed or the browser cannot write it. Board notes, answers and practice drafts are separate.
+- **Recover.** Reader backups are `data/backups/index-*.html.bak`. Data backups are `data/backups/library-*.js`. With the page closed, make a separate copy, then restore the relevant file under its original name. A backup in the same folder cannot protect against disk failure.
+- **Rebuild.** To add interviews or regenerate Markdown and report snapshots, use a new output directory with `--library --reuse ../InterviewAtlas` and the complete input collection. Saved edits follow matching source revisions. Explicit `--edits` takes priority for each included session. Keep older outputs until you verify the new result. Upgrade does not import additional inputs or synchronize separate archives.
+
+- **阅读器**　默认仍生成内嵌数据的单页。独立主库使用 `data/library.js` 保存题卡、逐字稿和总结，`atlas-board.html` 保留无脚本概览快照。只打开可信来源的文件，备份整个目录，包括媒体和 `01-sources`。
+- **保存**　编辑题卡或总结后，点「导出 → 保存到主库」，选择包含 `index.html` 的目录并允许写入。页面先比对原数据并校验备份，再写入并核对结果。若出现冲突或浏览器不支持写入，请先导出副本。复练概览批注、答题记录和复练草稿单独处理。
+- **恢复**　阅读器和数据的备份分别是 `data/backups/index-*.html.bak` 和 `data/backups/library-*.js`。关闭网页，另存当前目录后再将需要的备份恢复到原路径。同目录备份无法防范磁盘故障。
+- **重建**　新增面试或更新 Markdown 和报告快照时，保留完整输入集，指定新的输出目录和 `--library --reuse ../InterviewAtlas`。来源版本匹配时自动继承主库中的人工修改。若另传 `--edits`，同场以显式导入的内容为准。核实新结果之前保留旧版。升级阅读器不会新增面试或自动同步多个独立目录。
+
 ## Incremental
 
 ### Browser edits · 网页校订

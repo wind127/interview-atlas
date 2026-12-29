@@ -535,6 +535,16 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
  #mobile .brand {font-size:20px}
  #mobile {padding-inline:13px}
 }
+.phaseBar {display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin-bottom:20px}
+.phaseBar .outline {padding:7px 12px;min-height:35px;font-size:14px;white-space:nowrap}
+.phaseBar button[aria-pressed=true] {background:var(--pine);color:white;border-color:var(--pine)}
+.phaseBar small {font-size:13px;margin-left:6px}
+@media(max-width:580px){
+  .phaseBar {gap:5px;margin-bottom:16px}
+  .phaseBar .outline {padding:5px 8px;font-size:13px}
+  .phaseBar small {width:100%;margin:4px 0}
+}
+@media print{.phaseBar{display:none}}
 /*__BOARD_CSS__*/
 .ovGraph {margin:1em 0;display:grid;justify-items:center;gap:8px}
 .ovGraph svg,.ovStage svg {width:100%;max-width:100%;display:block}
@@ -692,7 +702,18 @@ audio {width:100%;height:45px;display:block;margin-bottom:9px}
 (() => {
 const $=id=>document.getElementById(id);
 // Take the clean reader before rendering interviews, searches or practice drafts.
+let masterBaseline=null;
+if($('master-loader')){
+  masterBaseline=globalThis.atlasDataText;
+  if(typeof masterBaseline!=='string'||!masterBaseline){
+    document.body.replaceChildren(document.createTextNode(
+      'Cannot load data/library.js. Keep it with index.html. 无法读取主数据，请检查目录中的 data/library.js。'));
+    return;
+  }
+  $('atlas').textContent=masterBaseline;
+}
 const original=document.documentElement.cloneNode(true);
+original.querySelector('#master-loader')?.remove();
 original.querySelector('#atlas').textContent='';
 const payload=JSON.parse($('atlas').textContent);
 const el=(name,cls,...children)=>{
@@ -793,7 +814,7 @@ const categoryDescriptions={
   behavioral:['Use examples to discuss collaboration, challenges and growth.','用具体经历说明协作方式、遇到的挑战和收获。']
 };
 const hasTime=line=>!!(line&&(line.t||line.end));
-const sessions=payload.sessions.map(s=>{
+const librarySessions=payload.sessions.map(s=>{
   const session={raw:s,name:text(s.name),id:text(s.id),date:text(s.date),summary:text(s.summary),
     media:mediaPath(s.audio),lines:s.segments.map((x,index)=>({t:secs(x.start),end:secs(x.end),body:text(x.text),index}))};
   // Index timed cues separately so plain-text continuations stay in reading order.
@@ -811,6 +832,59 @@ const sessions=payload.sessions.map(s=>{
   session.published=session.cards.map(c=>({card:c,t:c.t}));
   return session;
 });
+// Keep the complete archive for exports, board identities and citations.
+// Only browsing indexes are narrowed by the recruiting stage.
+const phaseOf=value=>{
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return 'unknown';
+  const d=new Date(value+'T00:00:00Z');
+  if(!Number.isFinite(d.getTime())||d.toISOString().slice(0,10)!==value)return 'unknown';
+  return d.getUTCMonth()<6?'intern':'fall';
+};
+const stageGroups=new Map([['',librarySessions],['intern',[]],['fall',[]]]);
+for(const s of librarySessions){
+  s.phase=phaseOf(s.date);
+  if(!stageGroups.has(s.phase))stageGroups.set(s.phase,[]);
+  stageGroups.get(s.phase).push(s);
+}
+let phase='',sessions=librarySessions;
+function stageName(k){
+  return k==='intern'?T('Internship','实习'):k==='fall'?T('Fall recruiting','秋招'):
+    k==='unknown'?T('Undated','待核实'):T('All stages','全部阶段');
+}
+function setPhase(value){
+  const next=stageGroups.has(value)?value:'';
+  if(next===phase)return;
+  phase=next;
+  sessions=stageGroups.get(phase);
+  if(player&&!sessions.includes(player.s))release();
+  refreshIndex();
+}
+function switchStage(value){
+  if(phase===value)return;
+  setPhase(value);
+  if(!sessions.includes(selected)){
+    selected=null;
+    if(mode==='sessions')directoryOpen=true;
+  }
+  if(scope&&!sessions.some(s=>s.id===scope))scope='';
+  quiz=quickOrigin=practiceReturn=null;
+  pair=[];topic=globalSession=lastQuery='';hitPage=0;
+  reveal=showEmptyMultiple=false;
+  searchArea='filtered';
+  render();
+}
+function stageControls(){
+  const bar=el('nav','phaseBar');
+  bar.setAttribute('aria-label',T('Recruiting stage','招聘阶段'));
+  for(const [key,list] of stageGroups){
+    const button=btn('outline',stageName(key)+' · '+list.length,()=>switchStage(key));
+    button.dataset.phase=key;
+    button.setAttribute('aria-pressed',String(key===phase));
+    bar.append(button);
+  }
+  if(mode==='home')bar.append(el('small','',T('Internship through June · Fall from July 1','1–6 月实习，7 月 1 日起秋招')));
+  return bar;
+}
 let all,topics;
 function refreshIndex(){
   all=sessions.flatMap(s=>s.cards);
@@ -935,9 +1009,9 @@ function cardPosition(c){
   return line>=0?lineLabel(line):T('Transcript','转写');
 }
 function date(s){
-  if(!s.date)return T('Undated','未标日期');
+  if(s.phase==='unknown')return T('Undated','未标日期');
   const when=new Date(s.date+'T00:00:00Z');
-  return Number.isNaN(when.valueOf())?s.date:when.toLocaleDateString(lang==='en'?'en-US':'zh-CN',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
+  return stageName(s.phase)+' · '+when.toLocaleDateString(lang==='en'?'en-US':'zh-CN',{timeZone:'UTC',month:'short',day:'numeric',year:'numeric'});
 }
 function marked(name,cls,value){
   const n=el(name,cls);
@@ -976,6 +1050,7 @@ function openBank(category='',key='',level=''){
   mode='bank';cat=category;narrow=key;rating=level;search.value='';quiz=null;panel(false);render();
 }
 function goSession(s,query='',syncPlayback=true){
+  if(!sessions.includes(s))setPhase('');
   resetScope();
   if(syncPlayback)scopePlayback(s.id);
   selected=s;mode='sessions';rating=cat=narrow='';search.value=query;panel(false);render();
@@ -1036,7 +1111,7 @@ function chrome(){
   const language=btn('',T('中文','English'),switchLanguage,'language');
   language.id='translate';
   $('stats').textContent=T(meetings(sessions.length)+' · '+questions(all.length),meetings(sessions.length)+'，'+questions(all.length));
-  const hint=T('Search all interviews','搜索所有面试');search.placeholder=hint;
+  const hint=phase?T('Search this stage','搜索当前阶段'):T('Search all interviews','搜索所有面试');search.placeholder=hint;
   search.setAttribute('aria-label',hint);
   $('searchHint').textContent=T('Separate keywords with spaces.','多个关键词用空格分隔。');
   paper.setAttribute('role','region');
@@ -1051,13 +1126,13 @@ function chrome(){
   const area=$('searchArea');area.replaceChildren();
   area.setAttribute('aria-label',T('Search scope','搜索范围'));
   if(mode==='bank'&&hasFilters()){
-    for(const [key,label] of [['filtered',T('Keep filters','当前筛选')],['all',T('Search all','全库搜索')]]){
+    for(const [key,label] of [['filtered',T('Keep filters','当前筛选')],['all',phase?T('Search this stage','阶段内搜索'):T('Search all','全库搜索')]]){
       const b=btn('',label,()=>{searchArea=key;render();search.focus({preventScroll:true})});
       b.setAttribute('aria-pressed',String((key==='all')===globalScope()));
       area.append(b);
     }
   }
-  filters.append(dropdown(T('Session scope','场次范围'),[['',T('All sessions','全部场次')],...sessions.map(s=>[s.id,s.name])],scope,changeScope));
+  filters.append(dropdown(T('Session scope','场次范围'),[['',T('All sessions','全部场次')],...sessions.map(s=>[s.id,s.name+' · '+stageName(s.phase)])],scope,changeScope));
   const tags=new Map();
   for(const c of all){
     const key=text(c.raw.tag);
@@ -1376,7 +1451,7 @@ function cardTools(c){
   return el('div','editTools',video&&!c.session.media?null:jump(c),context,video,edit);
 }
 function editedReviews(){
-  return sessions.filter(s=>s.raw.edited===true).map(s=>({
+  return librarySessions.filter(s=>s.raw.edited===true).map(s=>({
     id:s.id,revision:s.raw.revision,summary:s.summary,...(s.raw.screen?{screen:s.raw.screen}:{}),cards:s.cards.map(c=>{
       const card=plainCard(c);
       if(c.raw.sourceRef)card.sourceRef=c.raw.sourceRef;
@@ -1390,6 +1465,58 @@ function offlineDocument(){
   // The data block is raw text in HTML. Escape every opening angle bracket.
   copy.querySelector('#atlas').textContent=JSON.stringify(payload).replaceAll('<','\\u003c');
   return '<!doctype html>\n'+copy.outerHTML+'\n';
+}
+// Compare the original wire text. Re-serializing parsed JSON can change numbers.
+function librarySource(json){
+  return 'globalThis.atlasDataText='+JSON.stringify(json).replaceAll('<','\\u003c')+';\n';
+}
+async function writeVerified(handle,content,previous){
+  const stream=await handle.createWritable({mode:'exclusive'});
+  try{
+    if(await (await handle.getFile()).text()!==previous)throw Error('conflict');
+    await stream.write(content);
+    await stream.close();
+  }catch(error){
+    try{await stream.abort()}catch{}
+    throw error;
+  }
+  if(await (await handle.getFile()).text()!==content)throw Error('verification');
+}
+let saving=false;
+async function saveLibrary(button,message){
+  if(saving||!masterBaseline)return;
+  saving=button.disabled=true;
+  const notice=(value,warn=false)=>{
+    message.className='modalHint'+(warn?' warn':'');
+    message.textContent=value;
+  };
+  try{
+    const folder=await window.showDirectoryPicker({mode:'readwrite',id:'interview-atlas-local'});
+    const dir=await folder.getDirectoryHandle('data');
+    const file=await dir.getFileHandle('library.js');
+    const original=librarySource(masterBaseline);
+    if(await (await file.getFile()).text()!==original)throw Error('conflict');
+    const proposed=JSON.stringify(payload),content=librarySource(proposed);
+    if(original!==content){
+      const backups=await dir.getDirectoryHandle('backups',{create:true});
+      const filename='library-'+new Date().toISOString().replace(/\D/g,'')+'-'+crypto.randomUUID()+'.js';
+      const copy=await backups.getFileHandle(filename,{create:true});
+      await writeVerified(copy,original,'');
+      await writeVerified(file,content,original);
+      masterBaseline=proposed;
+    }
+    // The user may have dismissed this dialog and edited a different card.
+    pending=JSON.stringify(payload)!==proposed;
+    lastDownload='';watchChanges();showStatus();
+    notice(pending?T('Newer edits are not saved yet.','保存期间有新修改，请再次保存。'):
+      T('Library saved and verified.','主库已保存并校验。'),pending);
+  }catch(e){
+    if(e.name==='AbortError')notice(T('Save canceled.','已取消保存。'));
+    else if(e.message==='conflict')notice(T('The library changed or this is another folder. Export this tab before reloading.',
+      '所选目录不匹配或主数据已更改，已停止覆盖。刷新前请导出当前修改。'),true);
+    else notice(T('Could not verify the save. Export a copy before closing.',
+      '无法确认保存成功。关闭前请先导出副本。'),true);
+  }finally{saving=button.disabled=false}
 }
 function exportMenu(){
   const close=()=>exportsBox.close();
@@ -1421,6 +1548,14 @@ function exportMenu(){
   const jsonHelp=!reviews.length?T('No manual edits yet. Edit a card or session summary first.','还没有手动修改。请先编辑卡片或场次总结。'):
     !canExport?T('Missing review metadata. Download the HTML copy instead.','缺少版本信息，请使用 HTML 副本。'):
     T('Includes cards and summaries from '+meetings(reviews.length)+'. Use with --edits to rebuild your library.','包含 '+meetings(reviews.length)+' 的完整卡片与总结。用 --edits 重建知识库。');
+  if(masterBaseline){
+    const save=btn('action',T('Save to library','保存到主库'),()=>saveLibrary(save,message),'download');
+    save.disabled=typeof window.showDirectoryPicker!=='function'||saving;
+    const help=save.disabled?T('Saving is unavailable. Download a copy below.',
+      '暂时无法直接保存，请下载下方副本。'):T('Choose the folder containing index.html. The previous library is backed up in data/backups/ before writing.',
+      '选择包含 index.html 的目录。写入前会把上一版主数据备份到 data/backups/。');
+    body.append(el('section','downloadOption',save,el('p','',help)));
+  }
   body.append(message,
     el('section','downloadOption',html,el('p','',T('Includes every transcript and review. Place this file beside index.html to keep audio links working. Audio files stay separate.','包含全部转写和复盘。请把下载的文件放在原 index.html 同一目录，确保音频链接可用。音频文件单独保存。'))),
     el('section','downloadOption',json,el('p','',jsonHelp)));
@@ -1443,6 +1578,9 @@ function intro(title,detail,control){
 function fragmentUrl(hash){
   const url=new URL(location.href);
   url.search=url.username=url.password='';url.hash=hash;
+  if(phase&&/^#(?:home|video|audio|text|review|bank[KPASH]?(?:\/[\w-]+)?|topics|practice|report|overview|manage)(?:\?|$)/.test(url.hash)){
+    url.hash+=(url.hash.includes('?')?'&':'?')+'phase='+phase;
+  }else if(phase&&url.hash.startsWith('#id='))url.hash+='&phase='+phase;
   return url.href;
 }
 function routeLink(cls,label,hash,action,image){
@@ -1582,7 +1720,7 @@ function practice(){
 }
 // Reports describe the archive at build time. A card edit can change the order
 // of its siblings, so keep the original time and transcript index for citations.
-const reader=$('reader'),byId=new Map(sessions.map(s=>[s.id,s]));
+const reader=$('reader'),byId=new Map(librarySessions.map(s=>[s.id,s]));
 const built=payload.insights??{},legacy=payload.legacy??{};
 function appendOverviewCredits(root){
   const footer=el('footer','quickLinks');
@@ -1722,7 +1860,7 @@ function readerPath(){
 function readDocument(doc,historical,session=null){
   const title=text(doc.title),content=text(doc.text);
   const i=(historical?legacy:built).reports?.indexOf(doc)??-1;
-  const name=session?'review-'+(sessions.indexOf(session)+1):
+  const name=session?'review-'+(librarySessions.indexOf(session)+1):
     historical?'original-'+(i+1):'analysis-'+(Object.hasOwn(reportTitles,doc.key)?doc.key:i+1);
   const top=heading('reader',title,snapshotLabel(historical),()=>reader.close());
   const dl=btn('outline',T('Download Markdown','下载 Markdown'),()=>{
@@ -1853,7 +1991,7 @@ function bankResults(){
   page.append(resultTabs(),bankResources());
   if(scope&&!searchAll())page.append(sessionResources(byId.get(scope)));
   if((cat&&!searchAll())||(!hasFilters()&&!terms.length&&!showLines&&resultView!=='multiple'))page.append(bankCategories());
-  if(searchAll())page.append(el('p','heroMeta',T('Searching all interviews. Clear the search to restore your filters.','正在全库搜索，清空搜索后恢复原筛选。')));
+  if(searchAll())page.append(el('p','heroMeta',phase?T('Searching this stage.','正在当前阶段内搜索。'):T('Searching all interviews. Clear the search to restore your filters.','正在全库搜索，清空搜索后恢复原筛选。')));
   const category=(!searchAll()&&cat)||(!showLines&&resultView!=='multiple'&&quiz?.cat);
   if(category){
     const description=categoryIntro(category);
@@ -2054,16 +2192,16 @@ function practicePick(){
 }
 let originalPick=false;
 function spotlight(){
-  const fallback=practicePick(),current=built.featured||fallback;
-  const historical=!!legacy.featured&&(originalPick||!current);
+  const fallback=practicePick(),current=phase?fallback:built.featured||fallback;
+  const historical=!phase&&!!legacy.featured&&(originalPick||!current);
   const pick=historical?legacy.featured:current;
   const head=el('div','focusHead',el('span','inline',icon('practice'),
     historical?T('From the archive','历史精选'):T('Practice next','下一题练什么')));
-  if(current&&legacy.featured){
+  if(!phase&&current&&legacy.featured){
     head.append(btn('pickSwitch',historical?T('Latest pick','本次推荐'):T('Original pick','历史精选'),()=>{
       originalPick=!historical;draw(false);
     },'compare'));
-  }else if(built.featured)head.append(el('small','',T('At last build','生成时推荐')));
+  }else if(!phase&&built.featured)head.append(el('small','',T('At last build','生成时推荐')));
   const box=el('section','spotlight',head);
   if(!pick){
     box.append(el('h2','',T('Start with a transcript','从逐字稿开始')),
@@ -2090,7 +2228,7 @@ function spotlight(){
   if(all.length)actions.append(btn('outline',compareLabel(),()=>goTopic(c?.topic||groups[0].topic),'compare'));
   const reports=historical?legacy.reports:built.reports;
   const report=reports?.find(r=>r.key==='expression'||/表达|改写|rewrite/i.test(text(r.title)))??reports?.[2];
-  if(report)actions.append(routeLink('readLink',T('Answer analysis','表达分析'),
+  if(!phase&&report)actions.append(routeLink('readLink',T('Answer analysis','表达分析'),
     (historical?'report':'analysis')+reports.indexOf(report),()=>readDocument(report,historical),'enter'));
   if(pick.rewrite){
     const summary=el('summary','',icon('pencil'),T('Suggested rewrite','查看改写建议'),icon('down'));
@@ -2159,8 +2297,8 @@ function ratingOverview(){
 function home(){
   const heading=el('div','homeIntro',el('h1','',T('Interview overview','面试概览')),totals());
   page.append(heading,el('div','dashboard',spotlight(),coverage()),ratingOverview());
-  reportSections(true);
-  page.append(el('div','sectionHead',el('h2','',T('All interviews','全部面试')),
+  if(!phase)reportSections(true);
+  page.append(el('div','sectionHead',el('h2','',phase?stageName(phase)+T(' interviews','面试'):T('All interviews','全部面试')),
     routeLink('readLink',T('Session reviews','单场复盘'),'review',()=>chooseMode('sessions'),'sessions')));
   sourceTable(sessions);
   page.append(el('div','quickLinks',
@@ -2212,7 +2350,7 @@ function fileTools(s){
       tools.append(resource(url,type),resource(url,T('Download ','下载 ')+type,true));
     }
     if(!urls.length&&s.lines.length)tools.append(btn('readLink',T('Download TXT','下载 TXT'),
-      ()=>saveText('transcript-'+sessions.indexOf(s)+'.txt',s.lines.map(l=>l.body).join('\n')),'download'));
+      ()=>saveText('transcript-'+librarySessions.indexOf(s)+'.txt',s.lines.map(l=>l.body).join('\n')),'download'));
   }else{
     if(s.media)tools.append(play);
     tools.append(transcript);
@@ -2258,6 +2396,10 @@ function manage(){
     T('Edits stay in this tab until you download a copy. Keep recordings and transcripts private.','修改暂存在当前页，请下载副本保存。录音与逐字稿可能含有私人信息，建议仅在本机保存。')));
   const grid=el('div','single manage');
   const section=(title,body,action)=>el('section','sheet',el('h2','',title),el('p','summary',body),action);
+  if(masterBaseline)grid.append(section(T('Local library','本机主库'),
+    T('Save cards and summaries from Export. Back up the whole folder. Reports and files on disk are build snapshots.',
+      '在「导出」里保存题卡和总结。请备份整个目录。独立报告和文档保留生成时的内容。'),
+    btn('action',T('Save or export','保存或导出'),exportMenu,'download')));
   grid.append(section(T('Keep your edits','保留修改'),T('Download an offline HTML copy beside index.html, or export JSON to rebuild with --edits. Practice drafts are excluded.','把编辑版 HTML 下载到 index.html 同一目录，或用修改 JSON 配合 --edits 重新构建。复练草稿不会导出。'),
     btn('action',T('Export a copy','导出副本'),exportMenu,'download')));
   const old=!!payload.legacy;
@@ -2279,11 +2421,11 @@ function manage(){
   if(old)grid.append(section(T('Original files','历史原件'),T('Imported files are preserved in legacy-original/.','已导入的历史文件保存在 legacy-original/。'),el('strong','',count(secs(legacy.files),'file','份原件'))));
   if(old&&legacy.transcriptChecks){
     const details=el('div','actions');
-    for(const s of sessions){
+    for(const s of librarySessions){
       const checks=legacy.transcriptChecks[s.id];
       if(!checks)continue;
       const flagged=['txt','srt'].filter(k=>checks[k]!=='matched');
-      if(flagged.length)details.append(btn('readLink','#'+(sessions.indexOf(s)+1)+' · '+s.name+' · '+flagged.join(' / ').toUpperCase(),()=>goSession(s),'sessions'));
+      if(flagged.length)details.append(btn('readLink','#'+(librarySessions.indexOf(s)+1)+' · '+s.name+' · '+flagged.join(' / ').toUpperCase(),()=>goSession(s),'sessions'));
     }
     const n=details.childElementCount;
     grid.append(section(T('Transcript checks at import','迁移时的逐字稿核对'),n?
@@ -2316,6 +2458,15 @@ function manage(){
 function draw(top=true){
   page.replaceChildren();
   strip(sections()[mode]);
+  const stages=!['overview','reports','manage'].includes(mode);
+  if(stages)page.append(stageControls());
+  else if(phase)page.append(el('p','heroMeta',T('This page covers all stages.','本页为全库资料，包含全部招聘阶段。')));
+  if(stages&&phase&&!sessions.length){
+    page.append(el('div','noResults',el('h2','',T('No interviews in this stage','暂无'+stageName(phase)+'记录')),
+      btn('outline',T('Show all stages','查看全部阶段'),()=>switchStage(''))));
+    if(top)paper.scrollTop=0;
+    return;
+  }
   if(mode==='home')home();
   else if(mode==='reports')reports();
   else if(mode==='overview')overview();
@@ -2769,14 +2920,15 @@ const routes={home:'home',video:'videos',audio:'audio',text:'transcripts',review
   report:'reports',overview:'overview',bank:'bank',topics:'topics',practice:'practice',manage:'manage'};
 const codes={K:'fundamentals',P:'projects',A:'coding',S:'scenarios',H:'behavioral'};
 const sessionCode=s=>/^\d+$/.test(s.raw.legacyId)?s.raw.legacyId:s.id;
-const sessionFor=id=>byId.get(id)??sessions.find(s=>s.raw.legacyId!=null&&String(s.raw.legacyId)===id);
+const sessionFor=id=>byId.get(id)??librarySessions.find(s=>s.raw.legacyId!=null&&String(s.raw.legacyId)===id);
 const codeFor=(map,value)=>Object.keys(map).find(k=>map[k]===value);
 let restoring=false,documentRoute='';
 const batchParam=()=>browsing==='continuous'?batchSize:browsing==='pages'?pageSize:'all';
 function currentRoute(){
   let route=codeFor(routes,mode);
-  if(wide())return route;
+  if(wide())return route+(phase?'?phase='+phase:'');
   const params=new URLSearchParams();
+  if(phase)params.set('phase',phase);
   if(mode==='sessions'&&selected&&!directoryOpen)params.set('session',sessionCode(selected));
   if(scope)params.set('scope',scope);
   if(tag)params.set('tag',all.findIndex(c=>text(c.raw.tag)===tag));
@@ -2800,11 +2952,12 @@ function currentRoute(){
 // Only an opaque visit number goes into history.state.
 const visits=new Map();
 function visitState(){
-  return {mode,scope,tag,cat,narrow,rating,resultView,browsing,showEmptyMultiple,hitPage,
+  return {phase,mode,scope,tag,cat,narrow,rating,resultView,browsing,showEmptyMultiple,hitPage,
     query:search.value,quickOrigin,searchArea,quiz,selected,topic,pair:pair.slice(),practiceReturn,reveal,
     directoryOpen,top:paper.scrollTop,scroll:choices.scrollTop};
 }
 function restoreView(saved){
+  setPhase(saved.phase);
   resetScope();
   ({mode,scope,tag,cat,narrow,rating,resultView,browsing,query:search.value,quickOrigin,searchArea,
     quiz,selected,topic,practiceReturn,reveal,directoryOpen}=saved);
@@ -2857,6 +3010,7 @@ function legacyRoute(key){
   const [route,suffix]=key.split('?'),params=new URLSearchParams(suffix);
   const bankKey=route.match(/^bank([KPASH])(?:\/([\w-]+))?$/);
   if(bankKey||Object.hasOwn(routes,route)){
+    if(restoring||params.has('phase'))setPhase(params.get('phase'));
     resetScope();mode=bankKey?'bank':routes[route];
     const saved=restoring?visits.get(history.state?.visit):null;
     if(saved?.mode===mode&&!wide()){restoreView(saved);return true}
@@ -2868,11 +3022,13 @@ function legacyRoute(key){
       cat=bankKey?codes[bankKey[1]]:Object.hasOwn(categories,params.get('cat'))?params.get('cat'):'';
       narrow=typeof group==='string'?group:topics[index('topic')]??'';
       if(mode==='topics'){topic=narrow;narrow=''}
-      scope=sessionFor(params.get('scope'))?.id??'';
+      const filterSession=sessionFor(params.get('scope'));
+      scope=sessions.includes(filterSession)?filterSession.id:'';
       tag=text(all[index('tag')]?.raw.tag);
       if(Object.hasOwn(ratings(),params.get('rating')))rating=params.get('rating');
       if(mode==='sessions'){
         selected=sessionFor(params.get('session'));
+        if(!sessions.includes(selected))selected=null;
         directoryOpen=!!payload.legacy&&!selected;
       }
       quiz=all[index('pick')];
@@ -2937,6 +3093,7 @@ function deep(){
     }
     return legacyRoute(location.hash.slice(1));
   }
+  if(restoring)setPhase(params.get('phase'));
   const session=sessionFor(params.get('id'));
   if(!session)return false;
   const ordinal=/^\d+$/.test(params.get('card'))?Number(params.get('card')):-1;

@@ -15,7 +15,8 @@ from pathlib import Path
 from . import __version__, legacy
 from .screens import Screen, VIDEO_ONLY
 from .sources import source_info, resolve_video, _VIDEO, _seconds
-from .archive import export
+from .archive import export, library_html
+from .library import upgrade
 from .analysis import refresh_drafts
 from .demo import demo_sessions
 from .incremental import Store, apply_edit, digest, file_hash, read_edits, review_limit
@@ -316,7 +317,7 @@ def build(args):
             sessions = _demo(edits, counts)
         _check_ids([s["id"] for s in sessions], {})
         sessions.sort(key=lambda s: (not s["date"], s["date"]))
-        export(stage, sessions, history)
+        export(stage, sessions, history, library=args.library)
         if output.exists() or output.is_symlink():
             raise ValueError("Output was created by another process.")
         stage.rename(output)
@@ -355,14 +356,25 @@ def main(argv=None):
     check = sub.add_parser("verify", help="Verify the legacy backup and report reader transcript differences.")
     check.add_argument("archive", type=Path)
     check.add_argument("--source", type=Path, help="Also compare with the original legacy directory.")
+    update = sub.add_parser("upgrade", help="Back up and refresh an existing reader in place.")
+    update.add_argument("archive", type=Path, help="An Interview Atlas output directory.")
     for p in (job, demo, migration):
         p.add_argument("-o", "--output", required=True, type=Path, help="A new output folder.")
+        p.add_argument("--library", action="store_true",
+                       help="Keep editable data/library.js separate from the reader.")
         p.add_argument("--edits", type=Path, help="Apply an edits JSON downloaded from the reader.")
     for target in (job, migration):
         _options(target, allow_cache=target is job)
     args = parser.parse_args(argv)
     try:
-        if args.command == "verify":
+        if args.command == "upgrade":
+            archive = _local(args.archive)
+            if archive != Path(os.path.abspath(args.archive)):
+                raise ValueError("Upgrade the original local folder, not a link.")
+            backup = upgrade(archive, library_html())
+            print(f"Previous reader saved in {backup}" if backup else "Reader already current.")
+            print(archive / "index.html")
+        elif args.command == "verify":
             archive = _local(args.archive)
             count = legacy.verify(archive, _local(args.source) if args.source else None)
             against = "inventory and source" if args.source else "inventory"

@@ -3,10 +3,10 @@ const overview=(()=>{
   const imported=legacy.overview?.panels?.length?legacy.overview:null;
   const themes=['blueprint','shadcn','paper'],schemes=['auto','light','dark'];
   const format='interview-atlas-notes-v1',oldFormat='interview-atlas-legacy-notes-v1';
-  const keys=sessions.map(s=>s.id).sort(),archiveIds=keys.join('.');
+  const keys=librarySessions.map(s=>s.id).sort(),archiveIds=keys.join('.');
   // Legacy imports can reuse session numbers. A revision identifies the source
   // material and survives card edits. Never restore solely by filename/number.
-  const archiveIdentity=Object.fromEntries(sessions.map(s=>[s.id,s.raw.revision||'']).sort(([a],[b])=>a.localeCompare(b)));
+  const archiveIdentity=Object.fromEntries(librarySessions.map(s=>[s.id,s.raw.revision||'']).sort(([a],[b])=>a.localeCompare(b)));
   const oldKey='interview-atlas:notes:v1:'+location.pathname+':'+archiveIds;
   const scope=location.pathname+':'+JSON.stringify(archiveIdentity);
   const storageKey='interview-atlas:notes:v2:'+scope,prefsKey='interview-atlas:display:v1:'+scope;

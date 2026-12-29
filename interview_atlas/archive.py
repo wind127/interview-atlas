@@ -13,6 +13,7 @@ from statistics import median
 from urllib.parse import quote
 
 from .review import CATEGORIES
+from .library import LOADER, write_library
 from .screens import unanswered
 from .anchors import bind_sources, source_suffix
 from .static_board import static_board
@@ -355,19 +356,38 @@ def directory_files(root: Path, sessions: list, history=None) -> dict[str, str]:
     return output
 
 
-def reader_html(sessions, insights, history):
+def _reader_template():
     template = Path(__file__).with_name("app.html").read_text(encoding="utf-8")
     extras = Path(__file__).with_name("board_extras.js").read_text(encoding="utf-8")
     template = template.replace("/*__BOARD_EXTRAS__*/", extras)
     for suffix in ("css", "js"):
         asset = Path(__file__).with_name("overview." + suffix).read_text(encoding="utf-8")
         template = template.replace("/*__BOARD_" + suffix.upper() + "__*/", asset)
-    data = [{k: v for k, v in s.items() if k not in {"source", "method"}} for s in sessions]
-    payload = _json({"sessions": data, "insights": insights, "legacy": history}).replace("<", r"\u003c")
     if template.count("__ATLAS_DATA__") != 1 or template.count("<!--STATIC_BOARD-->") != 1:
         raise RuntimeError("Reader template is missing or ambiguous.")
-    before, after = template.split("__ATLAS_DATA__")
-    return before.replace("<!--STATIC_BOARD-->", static_board(data, insights, history)) + payload + after
+    return template.split("__ATLAS_DATA__")
+
+
+def _reader_data(sessions, insights, history):
+    data = [{k: v for k, v in s.items() if k not in {"source", "method"}} for s in sessions]
+    return {"sessions": data, "insights": insights, "legacy": history}
+
+
+def reader_html(sessions, insights, history):
+    before, after = _reader_template()
+    data = _reader_data(sessions, insights, history)
+    payload = _json(data).replace("<", r"\u003c")
+    board = static_board(data["sessions"], insights, history)
+    return before.replace("<!--STATIC_BOARD-->", board) + payload + after
+
+
+def library_html():
+    """Keep even the no-script snapshot outside the replaceable reader."""
+    before, after = _reader_template()
+    before = before.replace("script-src 'unsafe-inline'", "script-src 'self' 'unsafe-inline'")
+    fallback = '<a href="atlas-board.html">Review board · 复练概览</a>'
+    return before.replace("<!--STATIC_BOARD-->", fallback) + after.replace(
+        "</script>", "</script>\n" + LOADER, 1)
 
 
 def alias_html(target, fallback=""):
@@ -377,7 +397,7 @@ def alias_html(target, fallback=""):
             '<script>location.replace("index.html"+(location.hash||"' + target + '"))</script>')
 
 
-def export(root: Path, sessions: list[dict], history=None):
+def export(root: Path, sessions: list[dict], history=None, *, library=False):
     for directory in ("01-sources", "02-audio", "03-transcripts", "04-reviews",
                       "05-question-bank", "06-analysis"):
         (root / directory).mkdir(exist_ok=True)
@@ -429,7 +449,11 @@ def export(root: Path, sessions: list[dict], history=None):
         dest = root / name
         dest.parent.mkdir(parents=True, exist_ok=True)
         _write(dest, body)
-    _write(root / "index.html", reader_html(sessions, insights, history))
+    if library:
+        write_library(root, _reader_data(sessions, insights, history))
+        _write(root / "index.html", library_html())
+    else:
+        _write(root / "index.html", reader_html(sessions, insights, history))
     if history:
         for page in history["pages"]:
             target = "#overview" if page == "面试复练概览.html" else (

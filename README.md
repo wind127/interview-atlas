@@ -26,7 +26,19 @@ Use **中文** or **English** in the navigation bar. Readers built from the curr
 
 The demo is fictional and text-only. Timestamps show the transcript. With a recording they also seek the audio. Review one session, rate your own cards or open the four reports to check recurring questions, practice priorities, answer rewrites and progress. Ratings reflect your input. Analysis uses local rules and can be wrong.
 
-## Review a round in 0.4.6
+## Keep one library across upgrades
+
+In v0.4.7, choose **Internship** for January through June or **Fall recruiting** from July 1 through December. Undated sessions have a separate filter. The selection applies to the session list, search, comparison and practice. Reports and the review board cover the full archive.
+
+To keep the same bookmark after updating the software, convert the fictional demo from Quick Start once and open the same `../atlas-demo/index.html` again.
+
+```sh
+python -m interview_atlas upgrade ../atlas-demo
+```
+
+The command backs up the old reader and moves the embedded data into `data/library.js`. Later upgrades replace only the reader. For a new folder, add `--library` to `demo`, `build` or `migrate`. Choose **Export → Save to library** in a supported browser to back up and save edits. Otherwise use HTML or JSON export. Keep the entire folder private. [Read about backups, conflicts and rebuilds](docs/guide.md#library).
+
+## Review a round in 0.4.7
 
 - **Find the exact moment.** Filter the question bank by session or original tag. Switch between matching cards and transcript lines, then jump to the audio. The density strip shows where speech was transcribed and marks each question. Minimize playback to keep listening while you browse.
 - **Rehearse each answer.** Open a session review for the original exchange, an outline, a suggested rewrite and a follow-up for every extracted card. Brackets mark details to supply or verify. Return from practice to your filtered list.
