@@ -72,6 +72,10 @@ async function check() {
       await page.reload();
       await page.locator('#rail [data-mode="overview"]').click();
     };
+    const useEnglish = async () => {
+      if (await page.locator("html").getAttribute("lang") === "zh-CN") await page.click("#translate");
+      assert.equal(await page.locator("html").getAttribute("lang"), "en");
+    };
     await open("out/index.html");
     assert.equal(await page.locator(".ovTabs button").count(), 5);
     assert(await page.locator(".ov .citation").count());
@@ -214,7 +218,7 @@ async function check() {
     assert.doesNotMatch(await page.inputValue("#reader textarea"), /Unknown panel|Orphan|Moved|Unclear/);
     await page.keyboard.press("Escape");
     await reloadBoard();
-    await page.click("#translate");
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
     await click("Single panel");
     assert.equal(await unmatched.count(), 5);
     for(const payload of [mixed,migrated,legacy]){
@@ -298,7 +302,7 @@ async function check() {
       const filename = "combine-"+i+".html";
       fs.writeFileSync(file(filename),html);
       await open(filename);
-      await page.click("#translate");
+      await useEnglish();
       for(const item of order){
         await upload(item);
         await click("Import","#confirm");
@@ -322,7 +326,7 @@ async function check() {
     await page.setViewportSize({width:1460,height:850});
     const openTest = async filename => {
       await open(filename);
-      await page.click("#translate");
+      await useEnglish();
     };
     const downloadMarkdown = async () => {
       const [download] = await Promise.all([page.waitForEvent("download"), click("Download Markdown","#reader")]);
@@ -354,7 +358,7 @@ async function check() {
     await click("Annotate");
     await click("Annotate");
     await reloadBoard();
-    await page.click("#translate");
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
     assert.equal(await page.locator(".ovMode").getAttribute("aria-pressed"),"false");
     assert.equal(await page.locator(".ovMark:visible").count(),0);
     await page.locator(".ov .prose p").first().click();

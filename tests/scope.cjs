@@ -260,7 +260,10 @@ async function check() {
     await pressed("当前筛选");
     await pressed("多题阅读");
     assert.equal(await page.innerText("#directoryTitle .quantity"), "0");
+    // Chromium can share language preferences across local archives.
+    await page.evaluate(() => localStorage.removeItem("interview-atlas.language"));
     await page.goto(url + "#bank");
+    assert.equal(await page.locator("html").getAttribute("lang"), "en");
     assert.deepEqual(await links(".bankResources"), ["#home", "#overview", "复练清单.md", "分类题库.md", "面试知识库.md"]);
     await page.getByRole("combobox", {name:"Category", exact:true}).selectOption("projects");
     await query("Fir");

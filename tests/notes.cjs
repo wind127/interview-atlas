@@ -38,7 +38,8 @@ async function check(){
       const open=async name=>{
         await p.goto(pathToFileURL(file(name)).href);
         await p.locator('#rail [data-mode="overview"]').click();
-        await p.click("#translate");
+        if(await p.locator("html").getAttribute("lang")==="zh-CN") await p.click("#translate");
+        assert.equal(await p.locator("html").getAttribute("lang"),"en");
       };
       const input=text=>p.fill("#editor textarea",text);
       const edit=async(text,label="Add comment")=>{await click(label);await input(text)};
