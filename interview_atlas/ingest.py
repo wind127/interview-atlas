@@ -12,6 +12,7 @@ from pathlib import Path
 # SubRip uses a comma for milliseconds. WebVTT allows mm:ss.mmm as well.
 _CLOCK = r"(?:[0-9]+:[0-5][0-9]|[0-9]+):[0-5][0-9](?:[.,][0-9]{1,3})?"
 _CUE = re.compile(rf"({_CLOCK})\s*-->\s*({_CLOCK})(?:\s+.*)?")
+_VOICE = re.compile(r"<v\s+([^<>]+)>(.*?)(?:</v>)?$")
 _STAMP = re.compile(rf"^\[\s*({_CLOCK})\s*(?:-->|[-–—])\s*({_CLOCK})\s*\]\s*(.*)$")
 
 
@@ -57,6 +58,9 @@ def _subtitles(data: str, *, vtt: bool):
         if any(_CUE.fullmatch(line) for line in body):
             raise ValueError(f"Missing blank line between cues in block {number}.")
         if body:
+            if vtt:
+                body = [_VOICE.sub(r"\1: \2", line) if line.startswith("<v ") else line
+                        for line in body]
             yield _timed(*match.groups(), "\n".join(body))
 
 

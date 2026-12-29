@@ -74,7 +74,7 @@ python -m interview_atlas verify ../migrated --source ../old-archive
 
 | 输入 | 处理方式 |
 | --- | --- |
-| UTF-8 编码的 TXT、SRT 或 VTT | 可检索全文。相邻的 `问：` / `答：` 或 `Q:` / `A:` 行还会生成问答卡。 |
+| UTF-8 编码的 TXT、SRT 或 VTT | 可检索全文。相邻的 `问：` / `答：` 或 `Q:` / `A:` 行还会生成问答卡。VTT 中的 `<v Q>Why?</v>` 会转成 `Q: Why?`。 |
 | 录屏和同名转写 | 用 FFmpeg 提取音频，复用已有文字。 |
 | 只有录屏 | 提取音频并用 faster-whisper 本地转写。即使无法识别问答，全文仍可检索。 |
 | 同名 `.review.json` | 使用手工提供的卡片、摘要和主题，保留校订结果。 |

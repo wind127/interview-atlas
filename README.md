@@ -74,7 +74,7 @@ Use a dedicated, trusted local input folder, separate from the repository. All s
 
 | Input | What happens |
 | --- | --- |
-| UTF-8 TXT, SRT or VTT | Search the transcript. Adjacent `Q:` / `A:` or `问：` / `答：` lines also become cards. |
+| UTF-8 TXT, SRT or VTT | Search the transcript. Adjacent `Q:` / `A:` or `问：` / `答：` lines also become cards. In VTT, a line like `<v Q>Why?</v>` becomes `Q: Why?`. |
 | Recording with a matching transcript | Extract audio with FFmpeg and use the existing text. |
 | Recording alone | Extract audio and transcribe locally with faster-whisper. Likely questions and answers become reviewable drafts. All transcripts remain searchable. |
 | Matching `.review.json` | Use the supplied cards, summary and topic labels, including deliberate corrections. |

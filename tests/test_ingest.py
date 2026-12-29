@@ -45,6 +45,14 @@ class TranscriptTests(unittest.TestCase):
             {"start": 6.0, "end": 8.0, "text": "Q: 哪一项？\nA: 第一项。"},
         ])
 
+    def test_vtt_voice_labels_are_readable_and_plain_text_is_unchanged(self):
+        rows = self.read(".vtt", "WEBVTT\n\n00:01.000 --> 00:03.500\n"
+                         "<v Q>Why?</v>\n<v A>Because 2 < 3.\n\n"
+                         "00:04.000 --> 00:06.000\n<v 陈老师>下一题。")
+        self.assertEqual(rows[0], {"start": 1, "end": 3.5, "text": "Q: Why?\nA: Because 2 < 3."})
+        self.assertEqual(rows[1]["text"], "陈老师: 下一题。")
+        self.assertEqual(self.read(".txt", "<v A>literal")[0]["text"], "<v A>literal")
+
     def test_text_untimed_lines_and_timestamp_ranges(self):
         rows = self.read(
             ".txt",
