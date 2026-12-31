@@ -411,7 +411,7 @@ def export(root: Path, sessions: list[dict], history=None, *, library=False):
         enrich(s)
         uid = s["id"]
         name = _transcript(root / "03-transcripts", s)
-        manifest.append({k: s.get(k) for k in ("id", "source", "method", "audio", "video",
+        manifest.append({k: s.get(k) for k in ("id", "revision", "source", "method", "audio", "video",
                                                 "size", "duration", "transcript", "plain")})
         header = [f"# {_md(s['name'])}", f"{s['date'] or 'Undated'} · {s['method']} · "
                   f"[Transcript](../03-transcripts/{name}) · {_link(s, 0)}", _md(s["summary"])]

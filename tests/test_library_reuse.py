@@ -117,8 +117,12 @@ class LibraryReuse(unittest.TestCase):
         revision = session["revision"]
         session.update(edited=True, revision="0" * 64)
         self.save_library(data)
+        before = snapshot(self.old)
         self.assertIn("Stale edit", self.rebuild(fails=True))
-        self.assertEqual(load_library(self.old), data)
+        self.assertEqual(snapshot(self.old), before)
+        self.assertEqual(self.data.read_bytes(), library_script(data).encode("utf-8"))
+        with self.assertRaisesRegex(ValueError, "revision"):
+            load_library(self.old)
         session["revision"] = revision
         session["cards"][0]["t"] = 999
         self.save_library(data)
@@ -137,6 +141,46 @@ class LibraryReuse(unittest.TestCase):
         self.assertIn("session inventory", self.rebuild(fails=True))
         self.assertIn("session inventory", self.invoke("upgrade", self.old, fails=True))
         self.assertEqual(before, snapshot(self.old))
+
+    def test_same_stem_cannot_hide_a_swapped_library_even_before_editing(self):
+        original = self.start()
+        other = self.base / "another"
+        save(self.src / "garden.txt", self.text.replace("Peas", "Beans"))
+        self.invoke("build", self.src, "--library", "-o", other)
+        foreign = load_library(other)
+        here, there = original["sessions"][0], foreign["sessions"][0]
+        self.assertEqual(here["id"], there["id"])
+        self.assertNotEqual(here["revision"], there["revision"])
+        manifest = self.old / "01-sources" / "manifest.json"
+        rows = json.loads(manifest.read_text(encoding="utf-8"))
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                if legacy:
+                    for row in rows:
+                        row.pop("revision", None)
+                    save(manifest, json.dumps(rows))
+                self.save_library(foreign)
+                before = snapshot(self.old)
+                self.assertIn("revision", self.invoke("upgrade", self.old, fails=True))
+                self.assertIn("revision", self.rebuild(fails=True))
+                self.assertEqual(snapshot(self.old), before)
+                self.assertFalse((self.old / "data" / "backups").exists())
+                self.save_library(original)
+                self.assertEqual(load_library(self.old), original)
+
+    def test_legacy_manifest_never_uses_a_corrupt_checkpoint_for_upgrade(self):
+        self.start()
+        manifest = self.old / "01-sources" / "manifest.json"
+        rows = json.loads(manifest.read_text(encoding="utf-8"))
+        rows[0].pop("revision")
+        save(manifest, json.dumps(rows))
+        state = self.old / "01-sources" / "state" / (rows[0]["id"] + ".json")
+        checkpoint = json.loads(state.read_text(encoding="utf-8"))
+        checkpoint["revision"] = "0" * 64
+        save(state, json.dumps(checkpoint))
+        before = snapshot(self.old)
+        self.assertIn("Corrupt checkpoint", self.invoke("upgrade", self.old, fails=True))
+        self.assertEqual(snapshot(self.old), before)
 
     def test_missing_saved_library_never_falls_back_to_generated_cards(self):
         self.start()

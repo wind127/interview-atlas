@@ -11,7 +11,7 @@ import stat
 import tempfile
 from uuid import uuid4
 
-from .incremental import _distinct
+from .incremental import _distinct, read_checkpoint
 from .static_board import static_board
 
 LOADER = '<script src="data/library.js" id="master-loader"></script>'
@@ -69,11 +69,34 @@ def _check_inventory(root: Path, payload: dict):
         return
     _check(manifest)
     rows = json.loads(manifest.read_text(encoding="utf-8-sig"), object_pairs_hook=_distinct)
-    ids = {session["id"] for session in payload["sessions"]}
-    if (not isinstance(rows, list) or len(rows) != len(ids)
+    revisions = {s["id"]: s.get("revision") for s in payload["sessions"]}
+    if (not isinstance(rows, list) or len(rows) != len(revisions)
             or not all(isinstance(row, dict) and isinstance(row.get("id"), str) for row in rows)
-            or {row["id"] for row in rows} != ids):
+            or {row["id"] for row in rows} != revisions.keys()):
         raise ValueError("The library does not match this archive's session inventory.")
+
+    # IDs follow input names. Two different recordings may share the same stem.
+    # Older manifests omitted revisions, but their checkpoints can confirm them.
+    versioned = any("revision" in row for row in rows)
+    state = folder / "state"
+    if not versioned:
+        if not os.path.lexists(state):
+            return
+        _check(state, directory=True)
+    for row in rows:
+        uid = row["id"]
+        if versioned:
+            expected = row.get("revision")
+        else:
+            path = state / f"{uid}.json"
+            if not os.path.lexists(path):
+                continue
+            _check(path)
+            expected = read_checkpoint(path, uid).get("revision")
+        if (not isinstance(expected, str) or not re.fullmatch("[a-f0-9]{64}", expected)
+                or revisions[uid] != expected):
+            raise ValueError(f"Stale edit or mismatched source revision for {uid}. "
+                             "Restore the matching reader and library from the same archive.")
 
 
 def load_library(root: Path) -> dict:
@@ -106,7 +129,11 @@ def _embedded(page: bytes) -> dict | None:
 def read_reader(root: Path) -> dict:
     path = root / "index.html"
     _check(path)
-    return _embedded(path.read_bytes()) or load_library(root)
+    embedded = _embedded(path.read_bytes())
+    if embedded is None:
+        return load_library(root)
+    _check_inventory(root, embedded)
+    return embedded
 
 
 def _undo_new_file(path, identity, content):

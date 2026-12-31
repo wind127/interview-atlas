@@ -152,6 +152,19 @@ def _replace(target: Path, *, text: str | None = None, source: Path | None = Non
         os.replace(stage, target)
 
 
+def read_checkpoint(path: Path, uid: str) -> dict:
+    """Validate a single checkpoint without loading any browser edits."""
+    obj = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_distinct)
+    if not isinstance(obj, dict):
+        raise ValueError("Invalid checkpoint. Rebuild without reuse.")
+    checksum = obj.pop("checksum", None)
+    if (checksum != digest(obj) or obj.get("id") != uid or obj.get("format") != FORMAT
+            or not isinstance(obj.get("segments"), list) or not obj["segments"]
+            or not isinstance(obj.get("review"), dict)):
+        raise ValueError(f"Corrupt checkpoint for {uid}. Rebuild without reuse.")
+    return obj
+
+
 class Store:
     """A read-only prior snapshot or a dedicated, resumable work cache."""
 
@@ -184,14 +197,7 @@ class Store:
             if edit is not None:
                 raise ValueError(f"Missing checkpoint for saved edits to {uid}.")
             return {}
-        obj = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_distinct)
-        if not isinstance(obj, dict):
-            raise ValueError("Invalid checkpoint. Rebuild without reuse.")
-        checksum = obj.pop("checksum", None)
-        if (checksum != digest(obj) or obj.get("id") != uid or obj.get("format") != FORMAT
-                or not isinstance(obj.get("segments"), list) or not obj["segments"]
-                or not isinstance(obj.get("review"), dict)):
-            raise ValueError(f"Corrupt checkpoint for {uid}. Rebuild without reuse.")
+        obj = read_checkpoint(path, uid)
         if edit is not None:
             if edit["revision"] != obj.get("revision"):
                 raise ValueError(f"Stale edit for {uid}. Check the saved library and checkpoint.")

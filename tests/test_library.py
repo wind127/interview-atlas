@@ -68,6 +68,20 @@ class Library(unittest.TestCase):
         self.assertNotIn(b"Orchid", self.index.read_bytes())
         self.assertIn(b"Orchid", self.source.read_bytes())
 
+    def test_inline_upgrade_rejects_a_reader_from_a_different_revision(self):
+        src = self.base / "source"
+        other = self.base / "other"
+        save(src / "same.txt", "Q: What did you grow?\nA: Peas.")
+        self.cli("build", src, "-o", self.out)
+        save(src / "same.txt", "Q: What did you grow?\nA: Beans.")
+        self.cli("build", src, "-o", other)
+        swapped = (other / "index.html").read_bytes()
+        self.index.write_bytes(swapped)
+        self.assertIn("revision", self.cli("upgrade", self.out, fails=True))
+        self.assertEqual(self.index.read_bytes(), swapped)
+        self.assertFalse((self.out / "data").exists())
+        self.assertFalse(self.board.exists())
+
     def test_refresh_only_the_shell_preserving_saved_edits_and_static_files(self):
         self.cli("demo", "-o", self.out, "--library")
         data = load_library(self.out)
@@ -80,6 +94,27 @@ class Library(unittest.TestCase):
         self.assertEqual(current, self.index.read_bytes())
         self.assertEqual(unchanged, {p: p.read_bytes() for p in unchanged})
         self.assertEqual(read_reader(self.out), data)
+
+    def test_manifest_revisions_match_by_id_and_older_demos_remain_readable(self):
+        self.cli("demo", "-o", self.out, "--library")
+        manifest = self.out / "01-sources" / "manifest.json"
+        rows = json.loads(manifest.read_text(encoding="utf-8"))
+        original = load_library(self.out)
+        self.assertGreater(len(rows), 1)
+        self.assertEqual({row["id"]: row["revision"] for row in rows},
+                         {s["id"]: s["revision"] for s in original["sessions"]})
+        rows.reverse()
+        save(manifest, json.dumps(rows))
+        self.assertEqual(read_reader(self.out), original)
+        rows[0].pop("revision")
+        save(manifest, json.dumps(rows))
+        with self.assertRaisesRegex(ValueError, "revision"):
+            load_library(self.out)
+        for row in rows:
+            row.pop("revision", None)
+        save(manifest, json.dumps(rows))
+        self.assertIn("already current", self.cli("upgrade", self.out))
+        self.assertEqual(read_reader(self.out), original)
 
     def test_migration_verification_reads_the_separate_data(self):
         old = self.base / "garden"
